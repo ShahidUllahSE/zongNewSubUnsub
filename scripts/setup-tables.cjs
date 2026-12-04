@@ -13,11 +13,25 @@ function buildMysqlUrl(db) {
 
 const configPath = path.join(process.cwd(), 'config.json');
 if (!fs.existsSync(configPath)) {
-  console.error('Missing config.json');
+  console.error('Missing config.json. Copy config.example.json to config.json and edit db settings.');
   process.exit(1);
 }
 
-const { db } = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+const configRaw = fs.readFileSync(configPath, 'utf8').trim();
+if (!configRaw) {
+  console.error(`config.json is empty (${configPath}). Recreate it with port and db settings.`);
+  process.exit(1);
+}
+
+let fileConfig;
+try {
+  fileConfig = JSON.parse(configRaw);
+} catch {
+  console.error(`config.json is not valid JSON (${configPath}). Check for typos or a truncated file.`);
+  process.exit(1);
+}
+
+const { db } = fileConfig;
 if (!db?.host || !db?.user || db.password === undefined || !db?.database) {
   console.error('config.json: db.host, db.user, db.password, db.database are required.');
   process.exit(1);
