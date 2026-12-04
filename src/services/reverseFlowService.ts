@@ -143,6 +143,35 @@ export class ReverseFlowService {
           };
         }
 
+        if (!config.zongBoss.enabled) {
+          await prisma.subscriber.upsert({
+            where: { msisdn: data.msisdn },
+            create: {
+              msisdn: data.msisdn,
+              serviceId: data.idService,
+              channelId: data.idChannel,
+              bundleId: data.idBundle || null,
+              status: SubscriberStatus.ACTIVE,
+              subscribedAt: now,
+              unsubscribedAt: null,
+              lastZongTimestamp: data.timestamp,
+            },
+            update: {
+              serviceId: data.idService,
+              channelId: data.idChannel,
+              bundleId: data.idBundle || existingSubscriber?.bundleId || null,
+              status: SubscriberStatus.ACTIVE,
+              subscribedAt: now,
+              unsubscribedAt: null,
+              lastZongTimestamp: data.timestamp,
+            },
+          });
+          return {
+            code: ZongResponseCode.SUCCESS,
+            description: ZongResponseDescription[ZongResponseCode.SUCCESS],
+          };
+        }
+
         // Call Zong BOSS ospSubBundle (NO OTP tag for CRM/MZA)
         const bossResult = await ZongBossClient.subscribe({
           msisdn: data.msisdn,
@@ -223,6 +252,28 @@ export class ReverseFlowService {
           return {
             code: ZongResponseCode.ALREADY_UNSUBSCRIBED,
             description: ZongResponseDescription[ZongResponseCode.ALREADY_UNSUBSCRIBED],
+          };
+        }
+
+        if (!config.zongBoss.enabled) {
+          if (!existingSubscriber) {
+            return {
+              code: ZongResponseCode.ALREADY_UNSUBSCRIBED,
+              description: ZongResponseDescription[ZongResponseCode.ALREADY_UNSUBSCRIBED],
+            };
+          }
+          await prisma.subscriber.update({
+            where: { msisdn: data.msisdn },
+            data: {
+              channelId: data.idChannel,
+              status: SubscriberStatus.INACTIVE,
+              unsubscribedAt: now,
+              lastZongTimestamp: data.timestamp,
+            },
+          });
+          return {
+            code: ZongResponseCode.SUCCESS,
+            description: ZongResponseDescription[ZongResponseCode.SUCCESS],
           };
         }
 

@@ -73,5 +73,8 @@ export const config = {
         'insufficient funds',
       ])
     ).map((c) => c.toLowerCase()),
+    enabled:
+      bossFile?.enabled ??
+      (process.env.ZONG_BOSS_ENABLED === 'true' || process.env.ZONG_BOSS_ENABLED === '1'),
   },
 };

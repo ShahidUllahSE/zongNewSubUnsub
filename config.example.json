@@ -10,6 +10,7 @@
   "expectedServiceId": "1",
   "allowedChannels": ["18", "19"],
   "zongBoss": {
+    "enabled": false,
     "endpointBase": "http://127.0.0.1:8081/zong",
     "username": "YOUR_BOSS_USERNAME",
     "password": "YOUR_BOSS_PASSWORD",

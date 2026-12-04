@@ -26,6 +26,8 @@ export interface ZongBossConfigFile {
   alreadySubscribedCodes?: string[];
   alreadyUnsubscribedCodes?: string[];
   lowBalanceCodes?: string[];
+  /** When false, reverse flow only updates MySQL (Zong UAT) without calling BOSS. */
+  enabled?: boolean;
 }
 
 export interface AppConfigFile {
