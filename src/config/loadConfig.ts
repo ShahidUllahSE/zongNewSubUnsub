@@ -10,7 +10,12 @@ export interface DbConfig {
 }
 
 export interface ZongBossConfigFile {
-  endpointUrl: string;
+  /** Single SOAP URL (legacy). Prefer endpointBase or per-operation URLs on Spring Boot BOSS. */
+  endpointUrl?: string;
+  /** e.g. http://127.0.0.1:8081/zong → …/ospSubBundle and …/ospUnSubBundle */
+  endpointBase?: string;
+  subscribeEndpointUrl?: string;
+  unsubscribeEndpointUrl?: string;
   username: string;
   password: string;
   vendorId: string;

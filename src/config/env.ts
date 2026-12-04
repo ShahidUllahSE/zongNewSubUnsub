@@ -17,6 +17,19 @@ const defaultChannels = parseCsvList(process.env.ALLOWED_CHANNELS, ['18', '19'])
 
 const bossFile = fileConfig.zongBoss;
 
+function trimUrl(url: string | undefined): string {
+  return (url ?? '').trim().replace(/\/$/, '');
+}
+
+const bossEndpointBase = trimUrl(bossFile?.endpointBase);
+const bossLegacyUrl = trimUrl(bossFile?.endpointUrl ?? process.env.ZONG_BOSS_SOAP_URL);
+const bossSubscribeUrl =
+  trimUrl(bossFile?.subscribeEndpointUrl) ||
+  (bossEndpointBase ? `${bossEndpointBase}/ospSubBundle` : bossLegacyUrl);
+const bossUnsubscribeUrl =
+  trimUrl(bossFile?.unsubscribeEndpointUrl) ||
+  (bossEndpointBase ? `${bossEndpointBase}/ospUnSubBundle` : bossLegacyUrl);
+
 export const config = {
   port: Number(fileConfig.port),
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -26,7 +39,9 @@ export const config = {
     fileConfig.expectedServiceId ?? process.env.EXPECTED_SERVICE_ID ?? '1',
   allowedChannels: fileConfig.allowedChannels ?? defaultChannels,
   zongBoss: {
-    endpointUrl: (bossFile?.endpointUrl ?? process.env.ZONG_BOSS_SOAP_URL ?? '').trim(),
+    endpointUrl: bossLegacyUrl,
+    subscribeEndpointUrl: bossSubscribeUrl,
+    unsubscribeEndpointUrl: bossUnsubscribeUrl,
     username: bossFile?.username ?? process.env.ZONG_BOSS_USERNAME ?? '',
     password: bossFile?.password ?? process.env.ZONG_BOSS_PASSWORD ?? '',
     vendorId: bossFile?.vendorId ?? process.env.ZONG_BOSS_VENDOR_ID ?? '',

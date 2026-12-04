@@ -10,7 +10,7 @@
   "expectedServiceId": "1",
   "allowedChannels": ["18", "19"],
   "zongBoss": {
-    "endpointUrl": "http://YOUR_ZONG_BOSS_HOST:PORT/SoapAPI/services/SoapService",
+    "endpointBase": "http://127.0.0.1:8081/zong",
     "username": "YOUR_BOSS_USERNAME",
     "password": "YOUR_BOSS_PASSWORD",
     "vendorId": "YOUR_VENDOR_ID",

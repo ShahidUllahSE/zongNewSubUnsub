@@ -327,8 +327,20 @@ export function mapBossResponse(
 
 export class ZongBossClient {
   private static ensureConfigured(): { valid: true } | { valid: false; reason: string } {
-    const { endpointUrl, username, password, vendorId } = config.zongBoss;
-    if (!endpointUrl) return { valid: false, reason: 'zongBoss.endpointUrl is not configured' };
+    const { subscribeEndpointUrl, unsubscribeEndpointUrl, username, password, vendorId } =
+      config.zongBoss;
+    if (!subscribeEndpointUrl) {
+      return {
+        valid: false,
+        reason: 'zongBoss.endpointBase or subscribeEndpointUrl is not configured',
+      };
+    }
+    if (!unsubscribeEndpointUrl) {
+      return {
+        valid: false,
+        reason: 'zongBoss.endpointBase or unsubscribeEndpointUrl is not configured',
+      };
+    }
     if (!username) return { valid: false, reason: 'zongBoss.username is not configured' };
     if (!password) return { valid: false, reason: 'zongBoss.password is not configured' };
     if (!vendorId) return { valid: false, reason: 'zongBoss.vendorId is not configured' };
@@ -348,17 +360,13 @@ export class ZongBossClient {
     soapActionHeader: string,
     xmlPayload: string,
     transactionId: string,
-    bundleId: string
+    bundleId: string,
+    endpointUrl: string
   ): Promise<BossCallResult> {
     const timeoutMs = config.zongBoss.timeoutMs > 0 ? config.zongBoss.timeoutMs : 15000;
 
     try {
-      const response = await postSoapDirect(
-        config.zongBoss.endpointUrl,
-        soapActionHeader,
-        xmlPayload,
-        timeoutMs
-      );
+      const response = await postSoapDirect(endpointUrl, soapActionHeader, xmlPayload, timeoutMs);
 
       const responseText = response.body;
       const mapped = mapBossResponse(responseText, action);
@@ -430,7 +438,14 @@ export class ZongBossClient {
       sourceType: config.zongBoss.sourceType,
     });
 
-    return this.sendSoap('SUBSCRIBE', SOAP_ACTION_SUB, xml, transactionId, bundleId);
+    return this.sendSoap(
+      'SUBSCRIBE',
+      SOAP_ACTION_SUB,
+      xml,
+      transactionId,
+      bundleId,
+      config.zongBoss.subscribeEndpointUrl
+    );
   }
 
   public static async unsubscribe(params: BossCallParams): Promise<BossCallResult> {
@@ -470,6 +485,13 @@ export class ZongBossClient {
       msisdn: params.msisdn,
     });
 
-    return this.sendSoap('UNSUBSCRIBE', SOAP_ACTION_UNSUB, xml, transactionId, bundleId);
+    return this.sendSoap(
+      'UNSUBSCRIBE',
+      SOAP_ACTION_UNSUB,
+      xml,
+      transactionId,
+      bundleId,
+      config.zongBoss.unsubscribeEndpointUrl
+    );
   }
 }
