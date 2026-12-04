@@ -161,6 +161,24 @@ export function buildOspUnSubBundleXml(params: {
 </soapenv:Envelope>`;
 }
 
+/** Zong SoapService often returns `<retn>` / `<desc>`; regex works even when the XML parser shape differs. */
+function extractZongBossFieldsFromXml(rawXml: string): { retn?: string; desc?: string } {
+  const result: { retn?: string; desc?: string } = {};
+  const retnMatch = rawXml.match(/<(?:[A-Za-z0-9_]+:)?retn\b[^>]*>([^<]*)<\//i);
+  if (retnMatch?.[1]?.trim()) result.retn = retnMatch[1].trim();
+
+  const descMatch = rawXml.match(/<(?:[A-Za-z0-9_]+:)?desc\b[^>]*>([^<]*)<\//i);
+  if (descMatch?.[1]?.trim()) result.desc = descMatch[1].trim();
+
+  if (!result.retn) {
+    const inline = rawXml.match(
+      /<(?:[A-Za-z0-9_]+:)?osp(?:Un)?SubBundleResult\b[^>]*>\s*([^<]+?)\s*<\//i
+    );
+    if (inline?.[1]?.trim()) result.retn = inline[1].trim();
+  }
+  return result;
+}
+
 function findScalarByKeys(obj: unknown, candidateKeys: string[]): string | undefined {
   if (!obj || typeof obj !== 'object') return undefined;
 
@@ -174,6 +192,10 @@ function findScalarByKeys(obj: unknown, candidateKeys: string[]): string | undef
         const trimmed = String(value).trim();
         if (trimmed !== '') return trimmed;
       }
+    }
+    if (key === '#text' && lowerCandidates.has('#text')) {
+      const trimmed = String(record[key]).trim();
+      if (trimmed !== '') return trimmed;
     }
   }
 
@@ -233,31 +255,37 @@ export function mapBossResponse(
       };
     }
 
-    const bossStatusCode = findScalarByKeys(parsed, [
-      'retn',
-      'Retn',
-      'RETN',
-      'ResultCode',
-      'ResponseCode',
-      'Code',
-      'StatusCode',
-      'ErrorCode',
-      'ospSubBundleResult',
-      'ospUnSubBundleResult',
-      'return',
-    ]);
+    const fromXmlTags = extractZongBossFieldsFromXml(rawXml);
 
-    const bossMessage = findScalarByKeys(parsed, [
-      'desc',
-      'Desc',
-      'DESC',
-      'ResultDesc',
-      'ResponseDesc',
-      'Description',
-      'Message',
-      'ErrorMessage',
-      'Status',
-    ]);
+    const bossStatusCode =
+      fromXmlTags.retn ??
+      findScalarByKeys(parsed, [
+        'retn',
+        'Retn',
+        'RETN',
+        'ResultCode',
+        'ResponseCode',
+        'StatusCode',
+        'ErrorCode',
+        'ospSubBundleResult',
+        'ospUnSubBundleResult',
+        'return',
+        'Code',
+      ]);
+
+    const bossMessage =
+      fromXmlTags.desc ??
+      findScalarByKeys(parsed, [
+        'desc',
+        'Desc',
+        'DESC',
+        'ResultDesc',
+        'ResponseDesc',
+        'Message',
+        'ErrorMessage',
+        'Status',
+        'Description',
+      ]);
 
     const { zongBoss } = config;
 
@@ -316,6 +344,9 @@ export function mapBossResponse(
       };
     }
 
+    console.error(
+      `[ZongBossClient] Unmapped BOSS ${action} retn=${bossStatusCode ?? 'n/a'} desc=${bossMessage ?? 'n/a'} body=${rawXml.replace(/\s+/g, ' ').slice(0, 500)}`
+    );
     return {
       code: ZongResponseCode.INTERNAL_ERROR,
       description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
