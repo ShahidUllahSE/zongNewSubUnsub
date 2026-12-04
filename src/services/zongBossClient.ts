@@ -1,6 +1,44 @@
+import http from 'http';
+import https from 'https';
 import { XMLParser } from 'fast-xml-parser';
 import { config } from '../config/env';
 import { ZongResponseCode, ZongResponseDescription } from '../constants/zongCodes';
+
+/** Direct HTTP — Node fetch uses HTTP_PROXY and breaks 127.0.0.1 BOSS on same host. */
+function postSoapDirect(
+  urlString: string,
+  soapActionHeader: string,
+  body: string,
+  timeoutMs: number
+): Promise<{ statusCode: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(urlString);
+    const lib = url.protocol === 'https:' ? https : http;
+    const req = lib.request(
+      {
+        hostname: url.hostname,
+        port: url.port || (url.protocol === 'https:' ? 443 : 80),
+        path: url.pathname + url.search,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/xml; charset=utf-8',
+          SOAPAction: soapActionHeader,
+          'Content-Length': Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => resolve({ statusCode: res.statusCode ?? 0, body: data }));
+      }
+    );
+    req.on('error', reject);
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('BOSS SOAP request timed out')));
+    req.write(body);
+    req.end();
+  });
+}
 
 export type BossAction = 'SUBSCRIBE' | 'UNSUBSCRIBE';
 
@@ -312,32 +350,27 @@ export class ZongBossClient {
     transactionId: string,
     bundleId: string
   ): Promise<BossCallResult> {
-    const controller = new AbortController();
     const timeoutMs = config.zongBoss.timeoutMs > 0 ? config.zongBoss.timeoutMs : 15000;
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await fetch(config.zongBoss.endpointUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'text/xml; charset=utf-8',
-          SOAPAction: soapActionHeader,
-        },
-        body: xmlPayload,
-        signal: controller.signal,
-      });
+      const response = await postSoapDirect(
+        config.zongBoss.endpointUrl,
+        soapActionHeader,
+        xmlPayload,
+        timeoutMs
+      );
 
-      const responseText = await response.text();
+      const responseText = response.body;
       const mapped = mapBossResponse(responseText, action);
 
-      if (!response.ok && mapped.code === ZongResponseCode.SUCCESS) {
+      if (response.statusCode >= 400 && mapped.code === ZongResponseCode.SUCCESS) {
         return {
           code: ZongResponseCode.INTERNAL_ERROR,
           description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
           transactionId,
           bundleId,
-          httpStatus: response.status,
-          bossMessage: `Unexpected HTTP ${response.status}`,
+          httpStatus: response.statusCode,
+          bossMessage: `Unexpected HTTP ${response.statusCode}`,
         };
       }
 
@@ -345,7 +378,7 @@ export class ZongBossClient {
         ...mapped,
         transactionId,
         bundleId,
-        httpStatus: response.status,
+        httpStatus: response.statusCode,
       };
     } catch (error: unknown) {
       const errMsg = error instanceof Error ? error.message : String(error);
@@ -357,8 +390,6 @@ export class ZongBossClient {
         bundleId,
         bossMessage: errMsg,
       };
-    } finally {
-      clearTimeout(timeoutId);
     }
   }
 
