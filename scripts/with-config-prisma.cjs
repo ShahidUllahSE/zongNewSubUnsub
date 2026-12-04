@@ -11,12 +11,36 @@ function buildMysqlUrl(db) {
 
 const configPath = path.join(process.cwd(), 'config.json');
 if (!fs.existsSync(configPath)) {
-  console.error('Missing config.json. Copy config.example.json to config.json first.');
+  console.error('Missing config.json. Copy config.example.json to config.json and set db.host, db.user, db.password, db.database.');
   process.exit(1);
 }
 
 const fileConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-process.env.DATABASE_URL = buildMysqlUrl(fileConfig.db);
+if (!fileConfig.db?.host || !fileConfig.db?.user || fileConfig.db.password === undefined || !fileConfig.db?.database) {
+  console.error('config.json: db.host, db.user, db.password, and db.database are required.');
+  process.exit(1);
+}
+
+const dbPort = fileConfig.db.port ?? 3306;
+const databaseUrl = buildMysqlUrl(fileConfig.db);
+
+const envPath = path.join(process.cwd(), '.env');
+if (fs.existsSync(envPath)) {
+  const dotenvBody = fs.readFileSync(envPath, 'utf8');
+  if (/^\s*DATABASE_URL\s*=/m.test(dotenvBody)) {
+    console.warn(
+      '[prisma] Warning: .env contains DATABASE_URL. prisma:push uses config.json only; remove DATABASE_URL from .env to avoid confusion.'
+    );
+  }
+}
+
+console.log(
+  `[prisma] Using config.json → mysql://${fileConfig.db.user}@${fileConfig.db.host}:${dbPort}/${fileConfig.db.database}`
+);
+
+const env = { ...process.env };
+delete env.DATABASE_URL;
+env.DATABASE_URL = databaseUrl;
 
 const prismaArgs = process.argv.slice(2);
 if (prismaArgs.length === 0) {
@@ -26,5 +50,5 @@ if (prismaArgs.length === 0) {
 
 execFileSync('npx', ['prisma', ...prismaArgs], {
   stdio: 'inherit',
-  env: process.env,
+  env,
 });
