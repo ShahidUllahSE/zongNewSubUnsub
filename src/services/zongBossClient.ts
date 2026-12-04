@@ -234,6 +234,9 @@ export function mapBossResponse(
     }
 
     const bossStatusCode = findScalarByKeys(parsed, [
+      'retn',
+      'Retn',
+      'RETN',
       'ResultCode',
       'ResponseCode',
       'Code',
@@ -245,6 +248,9 @@ export function mapBossResponse(
     ]);
 
     const bossMessage = findScalarByKeys(parsed, [
+      'desc',
+      'Desc',
+      'DESC',
       'ResultDesc',
       'ResponseDesc',
       'Description',
