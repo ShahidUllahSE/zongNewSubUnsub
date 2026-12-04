@@ -3,6 +3,7 @@ import { config } from '../config/env';
 import { ZongResponseCode, ZongResponseDescription, ChannelOption } from '../constants/zongCodes';
 import { RawSubUnsubRequest, SubUnsubResult, ValidatedSubUnsubRequest } from '../types/soap';
 import { SubscriberStatus } from '@prisma/client';
+import { ZongBossSoapService } from './zongBossSoapService';
 
 export class ReverseFlowService {
   /**
@@ -139,7 +140,20 @@ export class ReverseFlowService {
           };
         }
 
-        // Activate or create subscriber
+        const bossResult = await ZongBossSoapService.subscribe({
+          msisdn: data.msisdn,
+          bundleId: data.idBundle,
+          reverseTimestamp: data.timestamp,
+        });
+
+        if (!bossResult.ok) {
+          return {
+            code: bossResult.reverseCode,
+            description: bossResult.description,
+          };
+        }
+
+        // Activate or create subscriber after BOSS success
         await prisma.subscriber.upsert({
           where: { msisdn: data.msisdn },
           create: {
@@ -177,7 +191,20 @@ export class ReverseFlowService {
           };
         }
 
-        // Deactivate subscriber
+        const bossResult = await ZongBossSoapService.unsubscribe({
+          msisdn: data.msisdn,
+          bundleId: data.idBundle || existingSubscriber.bundleId || undefined,
+          reverseTimestamp: data.timestamp,
+        });
+
+        if (!bossResult.ok) {
+          return {
+            code: bossResult.reverseCode,
+            description: bossResult.description,
+          };
+        }
+
+        // Deactivate subscriber after BOSS success
         await prisma.subscriber.update({
           where: { msisdn: data.msisdn },
           data: {
