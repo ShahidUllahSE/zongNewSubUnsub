@@ -28,6 +28,9 @@ export interface ZongBossConfigFile {
   lowBalanceCodes?: string[];
   /** When false, reverse flow only updates MySQL (Zong UAT) without calling BOSS. */
   enabled?: boolean;
+  /** soap = ospSubBundle XML (e.g. :8088/mockSoapServiceSOAP). provisioning-rest = :8081/subscribers/… */
+  integrationType?: 'soap' | 'provisioning-rest';
+  provisioningBaseUrl?: string;
 }
 
 export interface AppConfigFile {

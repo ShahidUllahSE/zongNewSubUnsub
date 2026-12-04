@@ -1,5 +1,5 @@
 {
-  "port": 3000,
+  "port": 8089,
   "db": {
     "host": "127.0.0.1",
     "port": 3306,
@@ -10,13 +10,16 @@
   "expectedServiceId": "1",
   "allowedChannels": ["18", "19"],
   "zongBoss": {
-    "enabled": false,
-    "endpointBase": "http://127.0.0.1:8081/zong",
-    "username": "YOUR_BOSS_USERNAME",
+    "enabled": true,
+    "integrationType": "soap",
+    "subscribeEndpointUrl": "http://127.0.0.1:8088/mockSoapServiceSOAP",
+    "unsubscribeEndpointUrl": "http://127.0.0.1:8088/mockSoapServiceSOAP",
+    "provisioningBaseUrl": "http://127.0.0.1:8081",
+    "username": "Soap",
     "password": "YOUR_BOSS_PASSWORD",
-    "vendorId": "YOUR_VENDOR_ID",
-    "defaultBundleId": "YOUR_DEFAULT_BUNDLE_ID",
+    "vendorId": "999999",
+    "defaultBundleId": "95006464",
     "sourceType": "",
-    "timeoutMs": 15000
+    "timeoutMs": 30000
   }
 }

@@ -3,7 +3,7 @@ import { config } from '../config/env';
 import { ZongResponseCode, ZongResponseDescription, ChannelOption } from '../constants/zongCodes';
 import { RawSubUnsubRequest, SubUnsubResult, ValidatedSubUnsubRequest } from '../types/soap';
 import { SubscriberStatus } from '@prisma/client';
-import { ZongBossClient } from './zongBossClient';
+import { ZongBossGateway } from './zongBossGateway';
 
 export class ReverseFlowService {
   /**
@@ -173,9 +173,10 @@ export class ReverseFlowService {
         }
 
         // Call Zong BOSS ospSubBundle (NO OTP tag for CRM/MZA)
-        const bossResult = await ZongBossClient.subscribe({
+        const bossResult = await ZongBossGateway.subscribe({
           msisdn: data.msisdn,
           bundleId: data.idBundle,
+          channelId: data.idChannel,
         });
 
         console.log(
@@ -279,9 +280,10 @@ export class ReverseFlowService {
 
         // Call Zong BOSS ospUnSubBundle
         const effectiveBundleId = data.idBundle || existingSubscriber?.bundleId || undefined;
-        const bossResult = await ZongBossClient.unsubscribe({
+        const bossResult = await ZongBossGateway.unsubscribe({
           msisdn: data.msisdn,
           bundleId: effectiveBundleId,
+          channelId: data.idChannel,
         });
 
         console.log(

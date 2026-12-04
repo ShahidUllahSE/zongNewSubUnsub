@@ -76,5 +76,13 @@ export const config = {
     enabled:
       bossFile?.enabled ??
       (process.env.ZONG_BOSS_ENABLED === 'true' || process.env.ZONG_BOSS_ENABLED === '1'),
+    integrationType:
+      bossFile?.integrationType ??
+      (process.env.ZONG_BOSS_INTEGRATION_TYPE === 'provisioning-rest'
+        ? 'provisioning-rest'
+        : 'soap'),
+    provisioningBaseUrl: trimUrl(
+      bossFile?.provisioningBaseUrl ?? process.env.ZONG_PROVISIONING_BASE_URL ?? 'http://127.0.0.1:8081'
+    ),
   },
 };
