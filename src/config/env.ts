@@ -5,9 +5,17 @@ dotenv.config();
 
 const fileConfig = loadAppConfig();
 
-const defaultChannels = (process.env.ALLOWED_CHANNELS || '18,19')
-  .split(',')
-  .map((c) => c.trim());
+const parseCsvList = (value: string | undefined, fallback: string[]): string[] => {
+  if (!value || value.trim() === '') return fallback;
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+};
+
+const defaultChannels = parseCsvList(process.env.ALLOWED_CHANNELS, ['18', '19']);
+
+const bossFile = fileConfig.zongBoss;
 
 export const config = {
   port: Number(fileConfig.port),
@@ -17,4 +25,38 @@ export const config = {
   expectedServiceId:
     fileConfig.expectedServiceId ?? process.env.EXPECTED_SERVICE_ID ?? '1',
   allowedChannels: fileConfig.allowedChannels ?? defaultChannels,
+  zongBoss: {
+    endpointUrl: (bossFile?.endpointUrl ?? process.env.ZONG_BOSS_SOAP_URL ?? '').trim(),
+    username: bossFile?.username ?? process.env.ZONG_BOSS_USERNAME ?? '',
+    password: bossFile?.password ?? process.env.ZONG_BOSS_PASSWORD ?? '',
+    vendorId: bossFile?.vendorId ?? process.env.ZONG_BOSS_VENDOR_ID ?? '',
+    defaultBundleId: bossFile?.defaultBundleId ?? process.env.ZONG_BOSS_DEFAULT_BUNDLE_ID ?? '',
+    sourceType: bossFile?.sourceType ?? process.env.ZONG_BOSS_SOURCE_TYPE ?? '',
+    timeoutMs: Number(bossFile?.timeoutMs ?? process.env.ZONG_BOSS_TIMEOUT_MS ?? 15000),
+    successCodes: (
+      bossFile?.successCodes ??
+      parseCsvList(process.env.ZONG_BOSS_SUCCESS_CODES, ['0', '00', '200', '0000', 'success'])
+    ).map((c) => c.toLowerCase()),
+    alreadySubscribedCodes: (
+      bossFile?.alreadySubscribedCodes ??
+      parseCsvList(process.env.ZONG_BOSS_ALREADY_SUB_CODES, ['2', 'already subscribed'])
+    ).map((c) => c.toLowerCase()),
+    alreadyUnsubscribedCodes: (
+      bossFile?.alreadyUnsubscribedCodes ??
+      parseCsvList(process.env.ZONG_BOSS_ALREADY_UNSUB_CODES, [
+        '3',
+        'already unsubscribed',
+        'not subscribed',
+      ])
+    ).map((c) => c.toLowerCase()),
+    lowBalanceCodes: (
+      bossFile?.lowBalanceCodes ??
+      parseCsvList(process.env.ZONG_BOSS_LOW_BALANCE_CODES, [
+        '4',
+        'low balance',
+        'insufficient balance',
+        'insufficient funds',
+      ])
+    ).map((c) => c.toLowerCase()),
+  },
 };

@@ -9,11 +9,26 @@ export interface DbConfig {
   port?: number;
 }
 
+export interface ZongBossConfigFile {
+  endpointUrl: string;
+  username: string;
+  password: string;
+  vendorId: string;
+  defaultBundleId: string;
+  sourceType?: string;
+  timeoutMs?: number;
+  successCodes?: string[];
+  alreadySubscribedCodes?: string[];
+  alreadyUnsubscribedCodes?: string[];
+  lowBalanceCodes?: string[];
+}
+
 export interface AppConfigFile {
   port: number;
   db: DbConfig;
   expectedServiceId?: string;
   allowedChannels?: string[];
+  zongBoss?: ZongBossConfigFile;
 }
 
 const CONFIG_FILE = path.join(process.cwd(), 'config.json');
@@ -28,7 +43,7 @@ export function buildMysqlUrl(db: DbConfig): string {
 export function loadAppConfig(): AppConfigFile {
   if (!fs.existsSync(CONFIG_FILE)) {
     throw new Error(
-      `Missing ${CONFIG_FILE}. Copy config.example.json to config.json and set port and db settings.`
+      `Missing ${CONFIG_FILE}. Copy config.example.json to config.json and set port, db, and zongBoss settings.`
     );
   }
 

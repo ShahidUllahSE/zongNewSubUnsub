@@ -1,0 +1,444 @@
+import { XMLParser } from 'fast-xml-parser';
+import { config } from '../config/env';
+import { ZongResponseCode, ZongResponseDescription } from '../constants/zongCodes';
+
+export type BossAction = 'SUBSCRIBE' | 'UNSUBSCRIBE';
+
+export interface BossCallParams {
+  msisdn: string;
+  bundleId?: string;
+}
+
+export interface BossCallResult {
+  code: ZongResponseCode;
+  description: string;
+  transactionId: string;
+  bundleId: string;
+  bossStatusCode?: string;
+  bossMessage?: string;
+  httpStatus?: number;
+}
+
+const SOAP_ACTION_SUB = '"http://tempuri.org/ospSubBundle"';
+const SOAP_ACTION_UNSUB = '"http://tempuri.org/ospUnSubBundle"';
+
+const xmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  trimValues: true,
+  parseTagValue: false,
+  removeNSPrefix: true,
+});
+
+let txSequence = 0;
+
+/**
+ * Escapes XML special characters to prevent XML injection and safely send special chars in passwords.
+ */
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Generates a unique 16-digit TransactionID in ddMMyyyyHHmmss + 2-digit sequence format
+ * (matching Zong BOSS format e.g. 2411202613000001).
+ */
+export function generateTransactionId(now: Date = new Date()): string {
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const dd = pad2(now.getDate());
+  const mm = pad2(now.getMonth() + 1);
+  const yyyy = String(now.getFullYear());
+  const hh = pad2(now.getHours());
+  const min = pad2(now.getMinutes());
+  const ss = pad2(now.getSeconds());
+
+  txSequence = (txSequence % 99) + 1;
+  const seq = pad2(txSequence);
+
+  return `${dd}${mm}${yyyy}${hh}${min}${ss}${seq}`;
+}
+
+/**
+ * Builds the exact ospSubBundle SOAP envelope for CRM / MZA channels.
+ * Note: <tem:OTP> is intentionally omitted because Reverse Flow only uses CRM (18) and MZA (19).
+ */
+export function buildOspSubBundleXml(params: {
+  password: string;
+  username: string;
+  bundleId: string;
+  transactionId: string;
+  msisdn: string;
+  vendorId: string;
+  sourceType: string;
+}): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tem="http://tempuri.org/">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <tem:ospSubBundle>
+      <tem:Password>${escapeXml(params.password)}</tem:Password>
+      <tem:Username>${escapeXml(params.username)}</tem:Username>
+      <tem:BundleID>${escapeXml(params.bundleId)}</tem:BundleID>
+      <tem:TransactionID>${escapeXml(params.transactionId)}</tem:TransactionID>
+      <tem:MSISDN>${escapeXml(params.msisdn)}</tem:MSISDN>
+      <tem:vendorId>${escapeXml(params.vendorId)}</tem:vendorId>
+      <tem:sourceType>${escapeXml(params.sourceType)}</tem:sourceType>
+    </tem:ospSubBundle>
+  </soapenv:Body>
+</soapenv:Envelope>`;
+}
+
+/**
+ * Builds the exact ospUnSubBundle SOAP envelope.
+ * Note: SUBFLAG, Date, OTP, and SysID are intentionally omitted as per BOSS spec.
+ */
+export function buildOspUnSubBundleXml(params: {
+  vendorId: string;
+  sourceType: string;
+  bundleId: string;
+  transactionId: string;
+  username: string;
+  password: string;
+  msisdn: string;
+}): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tem="http://tempuri.org/">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <tem:ospUnSubBundle>
+      <tem:vendorId>${escapeXml(params.vendorId)}</tem:vendorId>
+      <tem:sourceType>${escapeXml(params.sourceType)}</tem:sourceType>
+      <tem:BundleID>${escapeXml(params.bundleId)}</tem:BundleID>
+      <tem:TransactionID>${escapeXml(params.transactionId)}</tem:TransactionID>
+      <tem:Username>${escapeXml(params.username)}</tem:Username>
+      <tem:Password>${escapeXml(params.password)}</tem:Password>
+      <tem:MSISDN>${escapeXml(params.msisdn)}</tem:MSISDN>
+    </tem:ospUnSubBundle>
+  </soapenv:Body>
+</soapenv:Envelope>`;
+}
+
+function findScalarByKeys(obj: unknown, candidateKeys: string[]): string | undefined {
+  if (!obj || typeof obj !== 'object') return undefined;
+
+  const record = obj as Record<string, unknown>;
+  const lowerCandidates = new Set(candidateKeys.map((k) => k.toLowerCase()));
+
+  for (const key of Object.keys(record)) {
+    if (lowerCandidates.has(key.toLowerCase())) {
+      const value = record[key];
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+        const trimmed = String(value).trim();
+        if (trimmed !== '') return trimmed;
+      }
+    }
+  }
+
+  for (const key of Object.keys(record)) {
+    const child = record[key];
+    if (child && typeof child === 'object') {
+      const found = findScalarByKeys(child, candidateKeys);
+      if (found !== undefined) return found;
+    }
+  }
+
+  return undefined;
+}
+
+function hasSoapFault(obj: unknown): boolean {
+  if (!obj || typeof obj !== 'object') return false;
+  const record = obj as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key.toLowerCase() === 'fault') return true;
+    const child = record[key];
+    if (child && typeof child === 'object' && hasSoapFault(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function matchesAny(value: string | undefined, candidates: string[]): boolean {
+  if (!value) return false;
+  const normalized = value.trim().toLowerCase();
+  return candidates.some((c) => normalized === c || (c.length > 3 && normalized.includes(c)));
+}
+
+/**
+ * Maps a Zong BOSS SOAP response body into the vendor Reverse Flow response code (0, 1, 2, 3, 4).
+ */
+export function mapBossResponse(
+  rawXml: string,
+  action: BossAction
+): { code: ZongResponseCode; description: string; bossStatusCode?: string; bossMessage?: string } {
+  if (!rawXml || rawXml.trim() === '') {
+    return {
+      code: ZongResponseCode.INTERNAL_ERROR,
+      description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+    };
+  }
+
+  try {
+    const parsed = xmlParser.parse(rawXml);
+
+    if (hasSoapFault(parsed)) {
+      const faultString = findScalarByKeys(parsed, ['faultstring', 'Reason', 'Text']);
+      return {
+        code: ZongResponseCode.INTERNAL_ERROR,
+        description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+        bossMessage: faultString,
+      };
+    }
+
+    const bossStatusCode = findScalarByKeys(parsed, [
+      'ResultCode',
+      'ResponseCode',
+      'Code',
+      'StatusCode',
+      'ErrorCode',
+      'ospSubBundleResult',
+      'ospUnSubBundleResult',
+      'return',
+    ]);
+
+    const bossMessage = findScalarByKeys(parsed, [
+      'ResultDesc',
+      'ResponseDesc',
+      'Description',
+      'Message',
+      'ErrorMessage',
+      'Status',
+    ]);
+
+    const { zongBoss } = config;
+
+    // 1. Check Low Balance (Subscribe)
+    if (
+      action === 'SUBSCRIBE' &&
+      (matchesAny(bossStatusCode, zongBoss.lowBalanceCodes) ||
+        matchesAny(bossMessage, zongBoss.lowBalanceCodes))
+    ) {
+      return {
+        code: ZongResponseCode.LOW_BALANCE,
+        description: ZongResponseDescription[ZongResponseCode.LOW_BALANCE],
+        bossStatusCode,
+        bossMessage,
+      };
+    }
+
+    // 2. Check Already Subscribed (Subscribe)
+    if (
+      action === 'SUBSCRIBE' &&
+      (matchesAny(bossStatusCode, zongBoss.alreadySubscribedCodes) ||
+        matchesAny(bossMessage, zongBoss.alreadySubscribedCodes))
+    ) {
+      return {
+        code: ZongResponseCode.ALREADY_SUBSCRIBED,
+        description: ZongResponseDescription[ZongResponseCode.ALREADY_SUBSCRIBED],
+        bossStatusCode,
+        bossMessage,
+      };
+    }
+
+    // 3. Check Already Unsubscribed (Unsubscribe)
+    if (
+      action === 'UNSUBSCRIBE' &&
+      (matchesAny(bossStatusCode, zongBoss.alreadyUnsubscribedCodes) ||
+        matchesAny(bossMessage, zongBoss.alreadyUnsubscribedCodes))
+    ) {
+      return {
+        code: ZongResponseCode.ALREADY_UNSUBSCRIBED,
+        description: ZongResponseDescription[ZongResponseCode.ALREADY_UNSUBSCRIBED],
+        bossStatusCode,
+        bossMessage,
+      };
+    }
+
+    // 4. Check Success
+    if (
+      matchesAny(bossStatusCode, zongBoss.successCodes) ||
+      (!bossStatusCode && matchesAny(bossMessage, zongBoss.successCodes))
+    ) {
+      return {
+        code: ZongResponseCode.SUCCESS,
+        description: ZongResponseDescription[ZongResponseCode.SUCCESS],
+        bossStatusCode,
+        bossMessage,
+      };
+    }
+
+    return {
+      code: ZongResponseCode.INTERNAL_ERROR,
+      description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+      bossStatusCode,
+      bossMessage,
+    };
+  } catch (error) {
+    console.error('[ZongBossClient] Failed to parse BOSS SOAP XML response:', error);
+    return {
+      code: ZongResponseCode.INTERNAL_ERROR,
+      description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+    };
+  }
+}
+
+export class ZongBossClient {
+  private static ensureConfigured(): { valid: true } | { valid: false; reason: string } {
+    const { endpointUrl, username, password, vendorId } = config.zongBoss;
+    if (!endpointUrl) return { valid: false, reason: 'zongBoss.endpointUrl is not configured' };
+    if (!username) return { valid: false, reason: 'zongBoss.username is not configured' };
+    if (!password) return { valid: false, reason: 'zongBoss.password is not configured' };
+    if (!vendorId) return { valid: false, reason: 'zongBoss.vendorId is not configured' };
+    return { valid: true };
+  }
+
+  private static resolveBundleId(requestBundleId?: string): string {
+    const trimmed = requestBundleId?.trim();
+    if (trimmed && trimmed.length > 0) {
+      return trimmed;
+    }
+    return config.zongBoss.defaultBundleId;
+  }
+
+  private static async sendSoap(
+    action: BossAction,
+    soapActionHeader: string,
+    xmlPayload: string,
+    transactionId: string,
+    bundleId: string
+  ): Promise<BossCallResult> {
+    const controller = new AbortController();
+    const timeoutMs = config.zongBoss.timeoutMs > 0 ? config.zongBoss.timeoutMs : 15000;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(config.zongBoss.endpointUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/xml; charset=utf-8',
+          SOAPAction: soapActionHeader,
+        },
+        body: xmlPayload,
+        signal: controller.signal,
+      });
+
+      const responseText = await response.text();
+      const mapped = mapBossResponse(responseText, action);
+
+      if (!response.ok && mapped.code === ZongResponseCode.SUCCESS) {
+        return {
+          code: ZongResponseCode.INTERNAL_ERROR,
+          description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+          transactionId,
+          bundleId,
+          httpStatus: response.status,
+          bossMessage: `Unexpected HTTP ${response.status}`,
+        };
+      }
+
+      return {
+        ...mapped,
+        transactionId,
+        bundleId,
+        httpStatus: response.status,
+      };
+    } catch (error: unknown) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      console.error(`[ZongBossClient] ${action} call failed (tx=${transactionId}):`, errMsg);
+      return {
+        code: ZongResponseCode.INTERNAL_ERROR,
+        description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+        transactionId,
+        bundleId,
+        bossMessage: errMsg,
+      };
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  public static async subscribe(params: BossCallParams): Promise<BossCallResult> {
+    const transactionId = generateTransactionId();
+    const bundleId = this.resolveBundleId(params.bundleId);
+
+    const check = this.ensureConfigured();
+    if (!check.valid) {
+      console.error(`[ZongBossClient] Cannot call ospSubBundle: ${check.reason}`);
+      return {
+        code: ZongResponseCode.INTERNAL_ERROR,
+        description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+        transactionId,
+        bundleId,
+        bossMessage: check.reason,
+      };
+    }
+
+    if (!bundleId) {
+      console.error('[ZongBossClient] Cannot call ospSubBundle: BundleID is empty and no defaultBundleId configured');
+      return {
+        code: ZongResponseCode.INTERNAL_ERROR,
+        description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+        transactionId,
+        bundleId: '',
+        bossMessage: 'Missing BundleID',
+      };
+    }
+
+    const xml = buildOspSubBundleXml({
+      password: config.zongBoss.password,
+      username: config.zongBoss.username,
+      bundleId,
+      transactionId,
+      msisdn: params.msisdn,
+      vendorId: config.zongBoss.vendorId,
+      sourceType: config.zongBoss.sourceType,
+    });
+
+    return this.sendSoap('SUBSCRIBE', SOAP_ACTION_SUB, xml, transactionId, bundleId);
+  }
+
+  public static async unsubscribe(params: BossCallParams): Promise<BossCallResult> {
+    const transactionId = generateTransactionId();
+    const bundleId = this.resolveBundleId(params.bundleId);
+
+    const check = this.ensureConfigured();
+    if (!check.valid) {
+      console.error(`[ZongBossClient] Cannot call ospUnSubBundle: ${check.reason}`);
+      return {
+        code: ZongResponseCode.INTERNAL_ERROR,
+        description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+        transactionId,
+        bundleId,
+        bossMessage: check.reason,
+      };
+    }
+
+    if (!bundleId) {
+      console.error('[ZongBossClient] Cannot call ospUnSubBundle: BundleID is empty and no defaultBundleId configured');
+      return {
+        code: ZongResponseCode.INTERNAL_ERROR,
+        description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
+        transactionId,
+        bundleId: '',
+        bossMessage: 'Missing BundleID',
+      };
+    }
+
+    const xml = buildOspUnSubBundleXml({
+      vendorId: config.zongBoss.vendorId,
+      sourceType: config.zongBoss.sourceType,
+      bundleId,
+      transactionId,
+      username: config.zongBoss.username,
+      password: config.zongBoss.password,
+      msisdn: params.msisdn,
+    });
+
+    return this.sendSoap('UNSUBSCRIBE', SOAP_ACTION_UNSUB, xml, transactionId, bundleId);
+  }
+}

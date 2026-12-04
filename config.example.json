@@ -1,12 +1,21 @@
 {
   "port": 3000,
   "db": {
-    "host": "10.180.133.215",
+    "host": "127.0.0.1",
     "port": 3306,
-    "user": "zmosafir",
-    "password": "YOUR_PASSWORD",
-    "database": "zong_mosafir_db"
+    "user": "YOUR_DB_USER",
+    "password": "YOUR_DB_PASSWORD",
+    "database": "YOUR_DB_NAME"
   },
   "expectedServiceId": "1",
-  "allowedChannels": ["18", "19"]
+  "allowedChannels": ["18", "19"],
+  "zongBoss": {
+    "endpointUrl": "http://YOUR_ZONG_BOSS_HOST:PORT/SoapAPI/services/SoapService",
+    "username": "YOUR_BOSS_USERNAME",
+    "password": "YOUR_BOSS_PASSWORD",
+    "vendorId": "YOUR_VENDOR_ID",
+    "defaultBundleId": "YOUR_DEFAULT_BUNDLE_ID",
+    "sourceType": "",
+    "timeoutMs": 15000
+  }
 }

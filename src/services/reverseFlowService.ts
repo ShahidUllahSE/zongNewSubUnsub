@@ -3,6 +3,7 @@ import { config } from '../config/env';
 import { ZongResponseCode, ZongResponseDescription, ChannelOption } from '../constants/zongCodes';
 import { RawSubUnsubRequest, SubUnsubResult, ValidatedSubUnsubRequest } from '../types/soap';
 import { SubscriberStatus } from '@prisma/client';
+import { ZongBossClient } from './zongBossClient';
 
 export class ReverseFlowService {
   /**
@@ -43,7 +44,7 @@ export class ReverseFlowService {
     const cleanIdChannel = idChannel.trim();
     const cleanIdChannelOption = idChannelOption.trim();
     const cleanTimestamp = timestamp.trim();
-    const cleanIdBundle = idBundle ? idBundle.trim() : undefined;
+    const cleanIdBundle = idBundle && idBundle.trim() !== '' ? idBundle.trim() : undefined;
 
     // 2. Validate IdService (Must be "1" as per Zong document)
     if (cleanIdService !== config.expectedServiceId) {
@@ -119,7 +120,11 @@ export class ReverseFlowService {
   }
 
   /**
-   * Process subscription or unsubscription against the database
+   * Process subscription or unsubscription:
+   * 1. Check local subscriber state
+   * 2. Call Zong BOSS SOAP API (ospSubBundle without OTP / ospUnSubBundle)
+   * 3. Sync MySQL subscriber state based on BOSS response
+   * 4. Return exact Zong Reverse Flow response code (0, 1, 2, 3, 4)
    */
   public static async processSubUnsub(data: ValidatedSubUnsubRequest): Promise<SubUnsubResult> {
     try {
@@ -132,69 +137,159 @@ export class ReverseFlowService {
       if (data.idChannelOption === ChannelOption.SUBSCRIPTION) {
         // Option 1: Subscription
         if (existingSubscriber && existingSubscriber.status === SubscriberStatus.ACTIVE) {
-          // Already Subscribed
           return {
             code: ZongResponseCode.ALREADY_SUBSCRIBED,
             description: ZongResponseDescription[ZongResponseCode.ALREADY_SUBSCRIBED],
           };
         }
 
-        // Activate or create subscriber
-        await prisma.subscriber.upsert({
-          where: { msisdn: data.msisdn },
-          create: {
-            msisdn: data.msisdn,
-            serviceId: data.idService,
-            channelId: data.idChannel,
-            bundleId: data.idBundle || null,
-            status: SubscriberStatus.ACTIVE,
-            subscribedAt: now,
-            unsubscribedAt: null,
-            lastZongTimestamp: data.timestamp,
-          },
-          update: {
-            serviceId: data.idService,
-            channelId: data.idChannel,
-            bundleId: data.idBundle || existingSubscriber?.bundleId || null,
-            status: SubscriberStatus.ACTIVE,
-            subscribedAt: now,
-            unsubscribedAt: null,
-            lastZongTimestamp: data.timestamp,
-          },
+        // Call Zong BOSS ospSubBundle (NO OTP tag for CRM/MZA)
+        const bossResult = await ZongBossClient.subscribe({
+          msisdn: data.msisdn,
+          bundleId: data.idBundle,
         });
 
+        console.log(
+          `[ReverseFlowService] BOSS ospSubBundle msisdn=${data.msisdn} tx=${bossResult.transactionId} bundle=${bossResult.bundleId} mappedCode=${bossResult.code} bossCode=${bossResult.bossStatusCode ?? 'n/a'}`
+        );
+
+        if (bossResult.code === ZongResponseCode.SUCCESS) {
+          await prisma.subscriber.upsert({
+            where: { msisdn: data.msisdn },
+            create: {
+              msisdn: data.msisdn,
+              serviceId: data.idService,
+              channelId: data.idChannel,
+              bundleId: bossResult.bundleId || data.idBundle || null,
+              status: SubscriberStatus.ACTIVE,
+              subscribedAt: now,
+              unsubscribedAt: null,
+              lastZongTimestamp: data.timestamp,
+            },
+            update: {
+              serviceId: data.idService,
+              channelId: data.idChannel,
+              bundleId: bossResult.bundleId || data.idBundle || existingSubscriber?.bundleId || null,
+              status: SubscriberStatus.ACTIVE,
+              subscribedAt: now,
+              unsubscribedAt: null,
+              lastZongTimestamp: data.timestamp,
+            },
+          });
+
+          return {
+            code: ZongResponseCode.SUCCESS,
+            description: ZongResponseDescription[ZongResponseCode.SUCCESS],
+          };
+        }
+
+        if (bossResult.code === ZongResponseCode.ALREADY_SUBSCRIBED) {
+          // Keep local DB synced as ACTIVE if BOSS confirms already subscribed
+          await prisma.subscriber.upsert({
+            where: { msisdn: data.msisdn },
+            create: {
+              msisdn: data.msisdn,
+              serviceId: data.idService,
+              channelId: data.idChannel,
+              bundleId: bossResult.bundleId || data.idBundle || null,
+              status: SubscriberStatus.ACTIVE,
+              subscribedAt: now,
+              unsubscribedAt: null,
+              lastZongTimestamp: data.timestamp,
+            },
+            update: {
+              serviceId: data.idService,
+              channelId: data.idChannel,
+              bundleId: bossResult.bundleId || data.idBundle || existingSubscriber?.bundleId || null,
+              status: SubscriberStatus.ACTIVE,
+              lastZongTimestamp: data.timestamp,
+            },
+          });
+
+          return {
+            code: ZongResponseCode.ALREADY_SUBSCRIBED,
+            description: ZongResponseDescription[ZongResponseCode.ALREADY_SUBSCRIBED],
+          };
+        }
+
+        // Low Balance (4) or Internal Error (1): Do not activate subscriber in DB
         return {
-          code: ZongResponseCode.SUCCESS,
-          description: ZongResponseDescription[ZongResponseCode.SUCCESS],
+          code: bossResult.code,
+          description: bossResult.description,
         };
       } else {
         // Option 2: Un-Subscription
-        if (!existingSubscriber || existingSubscriber.status === SubscriberStatus.INACTIVE) {
-          // Already Unsubscribed
+        if (existingSubscriber && existingSubscriber.status === SubscriberStatus.INACTIVE) {
           return {
             code: ZongResponseCode.ALREADY_UNSUBSCRIBED,
             description: ZongResponseDescription[ZongResponseCode.ALREADY_UNSUBSCRIBED],
           };
         }
 
-        // Deactivate subscriber
-        await prisma.subscriber.update({
-          where: { msisdn: data.msisdn },
-          data: {
-            channelId: data.idChannel,
-            status: SubscriberStatus.INACTIVE,
-            unsubscribedAt: now,
-            lastZongTimestamp: data.timestamp,
-          },
+        // Call Zong BOSS ospUnSubBundle
+        const effectiveBundleId = data.idBundle || existingSubscriber?.bundleId || undefined;
+        const bossResult = await ZongBossClient.unsubscribe({
+          msisdn: data.msisdn,
+          bundleId: effectiveBundleId,
         });
 
+        console.log(
+          `[ReverseFlowService] BOSS ospUnSubBundle msisdn=${data.msisdn} tx=${bossResult.transactionId} bundle=${bossResult.bundleId} mappedCode=${bossResult.code} bossCode=${bossResult.bossStatusCode ?? 'n/a'}`
+        );
+
+        if (bossResult.code === ZongResponseCode.SUCCESS) {
+          await prisma.subscriber.upsert({
+            where: { msisdn: data.msisdn },
+            create: {
+              msisdn: data.msisdn,
+              serviceId: data.idService,
+              channelId: data.idChannel,
+              bundleId: bossResult.bundleId || data.idBundle || null,
+              status: SubscriberStatus.INACTIVE,
+              subscribedAt: null,
+              unsubscribedAt: now,
+              lastZongTimestamp: data.timestamp,
+            },
+            update: {
+              channelId: data.idChannel,
+              status: SubscriberStatus.INACTIVE,
+              unsubscribedAt: now,
+              lastZongTimestamp: data.timestamp,
+            },
+          });
+
+          return {
+            code: ZongResponseCode.SUCCESS,
+            description: ZongResponseDescription[ZongResponseCode.SUCCESS],
+          };
+        }
+
+        if (bossResult.code === ZongResponseCode.ALREADY_UNSUBSCRIBED) {
+          if (existingSubscriber) {
+            await prisma.subscriber.update({
+              where: { msisdn: data.msisdn },
+              data: {
+                channelId: data.idChannel,
+                status: SubscriberStatus.INACTIVE,
+                unsubscribedAt: existingSubscriber.unsubscribedAt || now,
+                lastZongTimestamp: data.timestamp,
+              },
+            });
+          }
+
+          return {
+            code: ZongResponseCode.ALREADY_UNSUBSCRIBED,
+            description: ZongResponseDescription[ZongResponseCode.ALREADY_UNSUBSCRIBED],
+          };
+        }
+
         return {
-          code: ZongResponseCode.SUCCESS,
-          description: ZongResponseDescription[ZongResponseCode.SUCCESS],
+          code: bossResult.code,
+          description: bossResult.description,
         };
       }
     } catch (error) {
-      console.error('[ReverseFlowService] Database execution error:', error);
+      console.error('[ReverseFlowService] Execution error:', error);
       return {
         code: ZongResponseCode.INTERNAL_ERROR,
         description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
