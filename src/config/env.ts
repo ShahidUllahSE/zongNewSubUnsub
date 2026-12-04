@@ -1,9 +1,10 @@
 import dotenv from 'dotenv';
-import { buildMysqlUrl, loadAppConfig } from './loadConfig';
+import { buildMysqlUrl, loadAppConfig, resolveZongBossConfig } from './loadConfig';
 
 dotenv.config();
 
 const fileConfig = loadAppConfig();
+const zongBoss = resolveZongBossConfig(fileConfig);
 
 const defaultChannels = (process.env.ALLOWED_CHANNELS || '18,19')
   .split(',')
@@ -17,4 +18,5 @@ export const config = {
   expectedServiceId:
     fileConfig.expectedServiceId ?? process.env.EXPECTED_SERVICE_ID ?? '1',
   allowedChannels: fileConfig.allowedChannels ?? defaultChannels,
+  zongBoss,
 };

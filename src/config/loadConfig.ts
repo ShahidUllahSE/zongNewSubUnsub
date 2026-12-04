@@ -9,12 +9,33 @@ export interface DbConfig {
   port?: number;
 }
 
+export interface ZongBossConfig {
+  soapUrl: string;
+  username: string;
+  password: string;
+  vendorId: string;
+  defaultBundleId: string;
+  sourceType?: string;
+  timeoutMs?: number;
+}
+
 export interface AppConfigFile {
   port: number;
   db: DbConfig;
+  zongBoss?: ZongBossConfig;
   expectedServiceId?: string;
   allowedChannels?: string[];
 }
+
+const DEFAULT_ZONG_BOSS: ZongBossConfig = {
+  soapUrl: 'http://127.0.0.1:8088/mockSoapServiceSOAP',
+  username: 'Soap',
+  password: 'Se#125!T3ea1',
+  vendorId: '999999',
+  defaultBundleId: '95006464',
+  sourceType: '',
+  timeoutMs: 30000,
+};
 
 const CONFIG_FILE = path.join(process.cwd(), 'config.json');
 
@@ -44,4 +65,13 @@ export function loadAppConfig(): AppConfigFile {
   }
 
   return parsed;
+}
+
+export function resolveZongBossConfig(fileConfig: AppConfigFile): ZongBossConfig {
+  return {
+    ...DEFAULT_ZONG_BOSS,
+    ...fileConfig.zongBoss,
+    sourceType: fileConfig.zongBoss?.sourceType ?? DEFAULT_ZONG_BOSS.sourceType,
+    timeoutMs: fileConfig.zongBoss?.timeoutMs ?? DEFAULT_ZONG_BOSS.timeoutMs,
+  };
 }

@@ -1,11 +1,20 @@
 {
-  "port": 3000,
+  "port": 8089,
   "db": {
     "host": "10.180.133.215",
     "port": 3306,
     "user": "zmosafir",
     "password": "YOUR_PASSWORD",
     "database": "zong_mosafir_db"
+  },
+  "zongBoss": {
+    "soapUrl": "http://127.0.0.1:8088/mockSoapServiceSOAP",
+    "username": "Soap",
+    "password": "Se#125!T3ea1",
+    "vendorId": "999999",
+    "defaultBundleId": "95006464",
+    "sourceType": "",
+    "timeoutMs": 30000
   },
   "expectedServiceId": "1",
   "allowedChannels": ["18", "19"]
