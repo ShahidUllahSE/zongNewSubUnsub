@@ -34,6 +34,9 @@ if (fs.existsSync(envPath)) {
   }
 }
 
+console.warn(
+  '[prisma] WARNING: "prisma db push" on a shared DB can DROP tables not in schema.prisma. Prefer: npm run db:setup'
+);
 console.log(
   `[prisma] Using config.json → mysql://${fileConfig.db.user}@${fileConfig.db.host}:${dbPort}/${fileConfig.db.database}`
 );

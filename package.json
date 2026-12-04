@@ -8,9 +8,10 @@
     "start": "node dist/index.js",
     "dev": "nodemon --watch src --exec ts-node src/index.ts",
     "prisma:generate": "npx prisma generate",
-    "prisma:push": "node scripts/with-config-prisma.cjs db push",
+    "prisma:push": "node scripts/setup-tables.cjs",
+    "prisma:db-push": "node scripts/with-config-prisma.cjs db push",
     "prisma:studio": "npx prisma studio",
-    "db:setup": "ts-node scripts/setup-db.ts",
+    "db:setup": "node scripts/setup-tables.cjs",
     "test:integration": "ts-node tests/integration.test.ts"
   },
   "keywords": [
