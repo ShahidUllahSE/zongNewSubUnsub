@@ -1,11 +1,11 @@
 {
   "port": 3000,
   "db": {
-    "host": "127.0.0.1",
-    "user": "root",
-    "password": "root",
-    "database": "zong_sub_unsub",
-    "port": 3306
+    "host": "10.180.133.215",
+    "port": 3306,
+    "user": "zmosafir",
+    "password": "YOUR_PASSWORD",
+    "database": "zong_mosafir_db"
   },
   "expectedServiceId": "1",
   "allowedChannels": ["18", "19"]
