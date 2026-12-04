@@ -3,8 +3,8 @@ module.exports = {
     {
       name: 'zong-reverse-flow',
       script: './dist/index.js',
-      instances: 'max', // Uses all available CPU cores in cluster mode
-      exec_mode: 'cluster',
+      instances: 1,
+      exec_mode: 'fork',
       watch: false,
       max_memory_restart: '500M',
       env: {
