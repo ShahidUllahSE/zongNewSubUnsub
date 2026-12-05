@@ -229,6 +229,16 @@ function matchesAny(value: string | undefined, candidates: string[]): boolean {
   return candidates.some((c) => normalized === c || (c.length > 3 && normalized.includes(c)));
 }
 
+/** Zong SoapService e.g. RETN 1003 + "You already have this promotion". */
+function isBossAlreadySubscribedPromotion(message: string | undefined): boolean {
+  if (!message) return false;
+  const m = message.trim().toLowerCase();
+  return (
+    m.includes('already have this promotion') ||
+    (m.includes('already have') && m.includes('promotion'))
+  );
+}
+
 /**
  * Maps a Zong BOSS SOAP response body into the vendor Reverse Flow response code (0, 1, 2, 3, 4).
  */
@@ -309,7 +319,8 @@ export function mapBossResponse(
     if (
       action === 'SUBSCRIBE' &&
       (matchesAny(bossStatusCode, zongBoss.alreadySubscribedCodes) ||
-        matchesAny(bossMessage, zongBoss.alreadySubscribedCodes))
+        matchesAny(bossMessage, zongBoss.alreadySubscribedCodes) ||
+        isBossAlreadySubscribedPromotion(bossMessage))
     ) {
       return {
         code: ZongResponseCode.ALREADY_SUBSCRIBED,
