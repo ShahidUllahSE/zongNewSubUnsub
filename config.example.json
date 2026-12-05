@@ -20,6 +20,7 @@
     "vendorId": "999999",
     "defaultBundleId": "95006464",
     "sourceType": "",
-    "timeoutMs": 30000
+    "timeoutMs": 30000,
+    "alreadySubscribedCodes": ["0001", "1003", "2", "already subscribed", "already have this promotion"]
   }
 }
