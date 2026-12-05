@@ -180,7 +180,7 @@ export class ReverseFlowService {
         });
 
         console.log(
-          `[ReverseFlowService] BOSS ospSubBundle msisdn=${data.msisdn} tx=${bossResult.transactionId} bundle=${bossResult.bundleId} mappedCode=${bossResult.code} bossCode=${bossResult.bossStatusCode ?? 'n/a'}`
+          `[ReverseFlowService] BOSS ospSubBundle msisdn=${data.msisdn} tx=${bossResult.transactionId} bundle=${bossResult.bundleId} mappedCode=${bossResult.code} bossCode=${bossResult.bossStatusCode ?? 'n/a'} bossMsg=${bossResult.bossMessage ?? 'n/a'} http=${bossResult.httpStatus ?? 'n/a'}`
         );
 
         if (bossResult.code === ZongResponseCode.SUCCESS) {

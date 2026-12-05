@@ -164,10 +164,10 @@ export function buildOspUnSubBundleXml(params: {
 /** Zong SoapService often returns `<retn>` / `<desc>`; regex works even when the XML parser shape differs. */
 function extractZongBossFieldsFromXml(rawXml: string): { retn?: string; desc?: string } {
   const result: { retn?: string; desc?: string } = {};
-  const retnMatch = rawXml.match(/<(?:[A-Za-z0-9_]+:)?retn\b[^>]*>([^<]*)<\//i);
+  const retnMatch = rawXml.match(/<(?:[A-Za-z0-9_]+:)?retn\b[^>]*>\s*([^<]+?)\s*<\//i);
   if (retnMatch?.[1]?.trim()) result.retn = retnMatch[1].trim();
 
-  const descMatch = rawXml.match(/<(?:[A-Za-z0-9_]+:)?desc\b[^>]*>([^<]*)<\//i);
+  const descMatch = rawXml.match(/<(?:[A-Za-z0-9_]+:)?desc\b[^>]*>\s*([^<]+?)\s*<\//i);
   if (descMatch?.[1]?.trim()) result.desc = descMatch[1].trim();
 
   if (!result.retn) {
@@ -244,18 +244,20 @@ export function mapBossResponse(
   }
 
   try {
+    const fromXmlTags = extractZongBossFieldsFromXml(rawXml);
     const parsed = xmlParser.parse(rawXml);
 
-    if (hasSoapFault(parsed)) {
+    if (!fromXmlTags.retn && hasSoapFault(parsed)) {
       const faultString = findScalarByKeys(parsed, ['faultstring', 'Reason', 'Text']);
+      console.error(
+        `[ZongBossClient] BOSS SOAP Fault (no retn): ${faultString ?? 'unknown'} body=${rawXml.replace(/\s+/g, ' ').slice(0, 500)}`
+      );
       return {
         code: ZongResponseCode.INTERNAL_ERROR,
         description: ZongResponseDescription[ZongResponseCode.INTERNAL_ERROR],
         bossMessage: faultString,
       };
     }
-
-    const fromXmlTags = extractZongBossFieldsFromXml(rawXml);
 
     const bossStatusCode =
       fromXmlTags.retn ??
