@@ -54,7 +54,14 @@ export const config = {
     ).map((c) => c.toLowerCase()),
     alreadySubscribedCodes: (
       bossFile?.alreadySubscribedCodes ??
-      parseCsvList(process.env.ZONG_BOSS_ALREADY_SUB_CODES, ['0001', '2', 'already subscribed'])
+      parseCsvList(process.env.ZONG_BOSS_ALREADY_SUB_CODES, [
+        '0001',
+        '1003',
+        '2',
+        'already subscribed',
+        'already have this promotion',
+        'already have',
+      ])
     ).map((c) => c.toLowerCase()),
     alreadyUnsubscribedCodes: (
       bossFile?.alreadyUnsubscribedCodes ??
