@@ -4,7 +4,8 @@
   "description": "Zong BOSS Reverse Flow Subscription and Unsubscription SOAP Service",
   "main": "dist/index.js",
   "scripts": {
-    "build": "rimraf dist && tsc",
+    "build": "prisma generate && rimraf dist && tsc",
+    "postinstall": "prisma generate",
     "start": "node dist/index.js",
     "dev": "nodemon --watch src --exec ts-node src/index.ts",
     "prisma:generate": "npx prisma generate",
