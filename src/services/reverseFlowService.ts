@@ -144,7 +144,15 @@ export class ReverseFlowService {
    * Does not change the SOAP response to Zong — subscribe already succeeded.
    */
   public static async runPostSubscribeChargeAttempt(msisdn: string): Promise<void> {
-    if (!config.zongBoss.enabled || !config.zongCharging.enabled) {
+    if (!config.zongBoss.enabled) {
+      console.warn('[ReverseFlowService] Post-subscribe charge skipped: zongBoss.enabled is false');
+      return;
+    }
+    if (!config.zongCharging.enabled) {
+      console.warn(
+        '[ReverseFlowService] Post-subscribe charge skipped: zongCharging disabled. ' +
+          'Set zongBoss.chargingEnabled=true and zongBoss.cmpakSoapUrl in config.json on server.'
+      );
       return;
     }
 
