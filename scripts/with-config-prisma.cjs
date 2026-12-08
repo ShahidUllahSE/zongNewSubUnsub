@@ -51,6 +51,20 @@ if (prismaArgs.length === 0) {
   process.exit(1);
 }
 
+const joined = prismaArgs.join(' ').toLowerCase();
+if (
+  joined.includes('db push') ||
+  joined.includes('migrate') ||
+  prismaArgs[0] === 'migrate' ||
+  (prismaArgs[0] === 'db' && prismaArgs[1] === 'push')
+) {
+  console.error(
+    '[prisma] BLOCKED: prisma db push / migrate would risk the legacy `subscribers` table.'
+  );
+  console.error('[prisma] Use npm run db:setup for reverse_flow_logs only. Never migrate subscribers.');
+  process.exit(1);
+}
+
 execFileSync('npx', ['prisma', ...prismaArgs], {
   stdio: 'inherit',
   env,

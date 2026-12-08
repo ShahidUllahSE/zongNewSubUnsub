@@ -46,25 +46,6 @@ const prisma = new PrismaClient({
   datasources: { db: { url: buildMysqlUrl(db) } },
 });
 
-const subscribersSql = `
-CREATE TABLE IF NOT EXISTS \`subscribers_new_requirement\` (
-  \`id\` INT NOT NULL AUTO_INCREMENT,
-  \`msisdn\` VARCHAR(20) NOT NULL,
-  \`service_id\` VARCHAR(20) NOT NULL DEFAULT '1',
-  \`channel_id\` VARCHAR(20) NOT NULL COMMENT '18=CRM, 19=MZA',
-  \`bundle_id\` VARCHAR(50) NULL COMMENT 'Promo / Bundle ID (e.g. 95006464)',
-  \`status\` ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'INACTIVE',
-  \`subscribed_at\` DATETIME(3) NULL,
-  \`unsubscribed_at\` DATETIME(3) NULL,
-  \`last_zong_timestamp\` VARCHAR(20) NULL COMMENT 'yyyymmddhhmmss from Zong',
-  \`created_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  \`updated_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-  PRIMARY KEY (\`id\`),
-  UNIQUE KEY \`uniq_subscribers_msisdn\` (\`msisdn\`),
-  KEY \`idx_subscribers_status\` (\`status\`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-`;
-
 const logsSql = `
 CREATE TABLE IF NOT EXISTS \`reverse_flow_logs_new_requirement\` (
   \`id\` INT NOT NULL AUTO_INCREMENT,
@@ -91,11 +72,12 @@ CREATE TABLE IF NOT EXISTS \`reverse_flow_logs_new_requirement\` (
 async function main() {
   try {
     await prisma.$connect();
-    await prisma.$executeRawUnsafe(subscribersSql);
-    console.log('  ✔ subscribers_new_requirement');
+    console.log(
+      '  ⊗ skipped `subscribers` — legacy table already exists; this tool NEVER creates or alters it.'
+    );
     await prisma.$executeRawUnsafe(logsSql);
     console.log('  ✔ reverse_flow_logs_new_requirement');
-    console.log('[db:setup] Done. No other tables were modified.');
+    console.log('[db:setup] Done. Only audit log table may be created. `subscribers` was not touched.');
   } catch (err) {
     console.error('[db:setup] Failed:', err);
     process.exit(1);

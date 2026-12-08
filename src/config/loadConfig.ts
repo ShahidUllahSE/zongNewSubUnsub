@@ -9,13 +9,35 @@ export interface DbConfig {
   port?: number;
 }
 
-export interface ZongBossConfigFile {
-  /** Single SOAP URL (legacy). Prefer endpointBase or per-operation URLs on Spring Boot BOSS. */
+export interface ZongChargingConfigFile {
+  /** Optional override; otherwise use zongBoss.cmpakSoapUrl */
   endpointUrl?: string;
-  /** e.g. http://127.0.0.1:8081/zong → …/ospSubBundle and …/ospUnSubBundle */
+  username?: string;
+  password?: string;
+  chargeAmount?: number;
+  chargeMinBalance?: number;
+  serviceName?: string;
+  subType?: string;
+  timeoutMs?: number;
+  enabled?: boolean;
+  /** Java server.no — random priority 1..serverNo for charge_process_daily */
+  serverNo?: number;
+}
+
+export interface ZongBossConfigFile {
+  endpointUrl?: string;
+  /** Zong BOSS base; used for …/ospSubBundle and …/ospUnSubBundle when per-op URLs omitted */
   endpointBase?: string;
   subscribeEndpointUrl?: string;
   unsubscribeEndpointUrl?: string;
+  /** Zong CMPAK SOAP URL for ospQueryBalanceByDnSoap + ospDeductBalanceSoap (direct from Node). */
+  cmpakSoapUrl?: string;
+  chargingEnabled?: boolean;
+  chargeAmount?: number;
+  /** Min balance to attempt deduct after subscribe (Java charging uses 598). */
+  chargeMinBalance?: number;
+  chargeServiceName?: string;
+  chargeSubType?: string;
   username: string;
   password: string;
   vendorId: string;
@@ -39,6 +61,7 @@ export interface AppConfigFile {
   expectedServiceId?: string;
   allowedChannels?: string[];
   zongBoss?: ZongBossConfigFile;
+  zongCharging?: ZongChargingConfigFile;
 }
 
 const CONFIG_FILE = path.join(process.cwd(), 'config.json');

@@ -2,6 +2,9 @@ import http from 'http';
 import { createApp } from '../src/app';
 import { config } from '../src/config/env';
 import { prisma, connectDatabase, disconnectDatabase } from '../src/db/prisma';
+import { LegacySubscriberStatus } from '../src/constants/legacySubscriber';
+import { ChargeProcessDailyStatus } from '../src/constants/chargeProcessDaily';
+import { assertSubscriberTestWritesAllowed } from '../src/config/dbSafety';
 
 const TEST_PORT = 8099;
 const MOCK_BOSS_PORT = 8097;
@@ -31,6 +34,42 @@ function startMockBossServer(): Promise<http.Server> {
 
         res.setHeader('Content-Type', 'text/xml; charset=utf-8');
 
+        // CMPAK balance query (Java ospQueryBalanceByDnSoap)
+        if (body.includes('ospQueryBalanceByDnSoap')) {
+          const lowBalDn = '3001111111';
+          const balance =
+            body.includes(`<DN>${lowBalDn}</DN>`) || body.includes(`<DN>${LOW_BAL_MSISDN}</DN>`)
+              ? '100'
+              : '100000';
+          res.statusCode = 200;
+          res.end(`<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+  <soapenv:Body>
+    <ospQueryBalanceByDnSoapResponse>
+      <RETN>0000</RETN>
+      <BAL>${balance}</BAL>
+      <DESC>OK</DESC>
+    </ospQueryBalanceByDnSoapResponse>
+  </soapenv:Body>
+</soapenv:Envelope>`);
+          return;
+        }
+
+        // CMPAK deduct (Java ospDeductBalanceSoap)
+        if (body.includes('ospDeductBalanceSoap')) {
+          res.statusCode = 200;
+          res.end(`<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+  <soapenv:Body>
+    <ospDeductBalanceSoapResponse>
+      <RETN>0000</RETN>
+      <DESC>success</DESC>
+    </ospDeductBalanceSoapResponse>
+  </soapenv:Body>
+</soapenv:Envelope>`);
+          return;
+        }
+
         // Simulate SOAP Fault
         if (body.includes(`<tem:MSISDN>${BOSS_FAULT_MSISDN}</tem:MSISDN>`)) {
           res.statusCode = 500;
@@ -41,23 +80,6 @@ function startMockBossServer(): Promise<http.Server> {
       <faultcode>soapenv:Server</faultcode>
       <faultstring>Simulated BOSS Internal Error</faultstring>
     </soapenv:Fault>
-  </soapenv:Body>
-</soapenv:Envelope>`);
-          return;
-        }
-
-        // Simulate Low Balance (Code 4)
-        if (body.includes(`<tem:MSISDN>${LOW_BAL_MSISDN}</tem:MSISDN>`)) {
-          res.statusCode = 200;
-          res.end(`<?xml version="1.0" encoding="UTF-8"?>
-<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tem="http://tempuri.org/">
-  <soapenv:Body>
-    <tem:ospSubBundleResponse>
-      <tem:ospSubBundleResult>
-        <tem:Code>4</tem:Code>
-        <tem:Description>Low Balance</tem:Description>
-      </tem:ospSubBundleResult>
-    </tem:ospSubBundleResponse>
   </soapenv:Body>
 </soapenv:Envelope>`);
           return;
@@ -152,13 +174,22 @@ async function runTests() {
   console.log('--- Starting Zong Reverse Flow + BOSS SOAP Integration Tests ---');
   await connectDatabase();
 
-  // Point BOSS client to our local ephemeral mock SOAP server
-  config.zongBoss.endpointUrl = `http://127.0.0.1:${MOCK_BOSS_PORT}/mockSoapServiceSOAP`;
+  const mockBossBase = `http://127.0.0.1:${MOCK_BOSS_PORT}`;
+  config.zongBoss.enabled = true;
+  config.zongBoss.endpointUrl = `${mockBossBase}/mockSoapServiceSOAP`;
+  config.zongBoss.subscribeEndpointUrl = `${mockBossBase}/mockSoapServiceSOAP`;
+  config.zongBoss.unsubscribeEndpointUrl = `${mockBossBase}/mockSoapServiceSOAP`;
   config.zongBoss.username = 'mock_user';
   config.zongBoss.password = 'mock_pass';
   config.zongBoss.vendorId = '999999';
   config.zongBoss.defaultBundleId = '95006464';
   config.zongBoss.sourceType = '';
+  config.zongCharging.enabled = true;
+  config.zongCharging.endpointUrl = `${mockBossBase}/cmpak`;
+  config.zongCharging.chargeAmount = 500;
+  config.zongCharging.chargeMinBalance = 598;
+  config.zongCharging.serviceName = 'Mosafir Daily Prepaid';
+  config.zongCharging.subType = 'P';
 
   const mockBossServer = await startMockBossServer();
   const app = createApp();
@@ -174,8 +205,10 @@ async function runTests() {
 
   try {
     await prisma.reverseFlowLog.deleteMany({ where: { msisdn: { in: testNumbers } } });
+    assertSubscriberTestWritesAllowed('integration test deleteMany on subscribers');
+    await prisma.chargeProcessDaily.deleteMany({ where: { msisdn: { in: testNumbers } } });
     await prisma.subscriber.deleteMany({ where: { msisdn: { in: testNumbers } } });
-    console.log('[Test Setup] Cleaned previous test data.');
+    console.log('[Test Setup] Cleaned test MSISDN rows only (when explicitly allowed).');
 
     // 1. WSDL Endpoint
     console.log('\n[1] Testing GET /api/zong?wsdl ...');
@@ -217,10 +250,15 @@ async function runTests() {
       throw new Error(`Subscription test failed: ${subRes.body}`);
     }
 
-    const lastBossSub = recordedBossRequests[recordedBossRequests.length - 1];
-    if (!lastBossSub || lastBossSub.soapAction !== '"http://tempuri.org/ospSubBundle"') {
-      throw new Error(`Expected SOAPAction ospSubBundle, got ${lastBossSub?.soapAction}`);
+    const subBossTail = recordedBossRequests.slice(-3);
+    if (
+      subBossTail[0]?.soapAction !== '"http://tempuri.org/ospSubBundle"' ||
+      !subBossTail[1]?.body.includes('ospQueryBalanceByDnSoap') ||
+      !subBossTail[2]?.body.includes('ospDeductBalanceSoap')
+    ) {
+      throw new Error('Expected ospSubBundle, then balance query, then deduct after subscribe success');
     }
+    const lastBossSub = subBossTail[0];
     if (lastBossSub.body.includes('<tem:OTP>')) {
       throw new Error('SECURITY/SPEC ERROR: <tem:OTP> must NOT be sent for CRM/MZA channels!');
     }
@@ -231,13 +269,24 @@ async function runTests() {
     ) {
       throw new Error(`Unexpected ospSubBundle payload: ${lastBossSub.body}`);
     }
-    console.log('  ✔ PASS: Subscription returned Code 0 & sent exact ospSubBundle XML without OTP');
+    console.log('  ✔ PASS: Subscription ospSubBundle then post-subscribe query+deduct without OTP');
 
     const subDb = await prisma.subscriber.findUnique({ where: { msisdn: TEST_MSISDN } });
-    if (!subDb || subDb.status !== 'ACTIVE') {
-      throw new Error(`Expected ACTIVE in DB, got ${subDb?.status}`);
+    if (!subDb || subDb.status !== LegacySubscriberStatus.ACTIVE) {
+      throw new Error(`Expected status=1 (active) in DB, got ${subDb?.status}`);
     }
-    console.log('  ✔ PASS: Database subscriber status is ACTIVE');
+    console.log('  ✔ PASS: Database subscriber status is 1 (active)');
+
+    const chargeRow = await prisma.chargeProcessDaily.findFirst({
+      where: { msisdn: TEST_MSISDN },
+      orderBy: { id: 'desc' },
+    });
+    if (!chargeRow || chargeRow.status !== ChargeProcessDailyStatus.SUCCESS) {
+      throw new Error(
+        `Expected charge_process_daily status=100 for ${TEST_MSISDN}, got ${chargeRow?.status}`
+      );
+    }
+    console.log('  ✔ PASS: charge_process_daily audit row saved (status=100)');
 
     // 3. Duplicate Subscription (Code 2) — must NOT hit BOSS again
     console.log('\n[3] Testing Already Subscribed (Code 2) ...');
@@ -251,17 +300,29 @@ async function runTests() {
     }
     console.log('  ✔ PASS: Duplicate subscription returned Code 2 without redundant BOSS call');
 
-    // 4. Low Balance from BOSS (Code 4)
-    console.log('\n[4] Testing Low Balance from BOSS (Code 4) ...');
+    // 4. Low balance: still subscribe (Code 0), skip deduct after query
+    console.log('\n[4] Testing low balance: subscribe succeeds, deduct skipped ...');
     const lowBalRes = await postReverseSoap(subXml.replace(TEST_MSISDN, LOW_BAL_MSISDN));
-    if (!lowBalRes.body.includes('<Code>4</Code>') || !lowBalRes.body.includes('<Description>Low Balance</Description>')) {
-      throw new Error(`Low balance test failed: ${lowBalRes.body}`);
+    if (!lowBalRes.body.includes('<Code>0</Code>') || !lowBalRes.body.includes('<Description>success</Description>')) {
+      throw new Error(`Low balance subscribe test failed: ${lowBalRes.body}`);
+    }
+    const lowBalBoss = recordedBossRequests.filter(
+      (r) => r.body.includes(LOW_BAL_MSISDN) || r.body.includes('3001111111')
+    );
+    if (!lowBalBoss.some((r) => r.soapAction.includes('ospSubBundle'))) {
+      throw new Error('Low balance flow should still call ospSubBundle');
+    }
+    if (!lowBalBoss.some((r) => r.body.includes('ospQueryBalanceByDnSoap'))) {
+      throw new Error('Low balance flow should call ospQueryBalanceByDnSoap after sub');
+    }
+    if (lowBalBoss.some((r) => r.body.includes('ospDeductBalanceSoap'))) {
+      throw new Error('Low balance must not call ospDeductBalanceSoap');
     }
     const lowBalDb = await prisma.subscriber.findUnique({ where: { msisdn: LOW_BAL_MSISDN } });
-    if (lowBalDb) {
-      throw new Error('Low balance subscriber should NOT be activated in DB');
+    if (!lowBalDb || lowBalDb.status !== LegacySubscriberStatus.ACTIVE) {
+      throw new Error('Low balance subscriber should be status=1 after subscribe');
     }
-    console.log('  ✔ PASS: BOSS Low Balance returned Code 4 and did NOT activate subscriber in DB');
+    console.log('  ✔ PASS: Low balance still subscribed (Code 0); deduct skipped');
 
     // 5. Legacy Already Subscribed from BOSS (Code 2) -> Syncs DB ACTIVE
     console.log('\n[5] Testing BOSS Already Subscribed (Code 2) DB sync ...');
@@ -270,10 +331,10 @@ async function runTests() {
       throw new Error(`Legacy already subscribed test failed: ${legacyRes.body}`);
     }
     const legacyDb = await prisma.subscriber.findUnique({ where: { msisdn: LEGACY_SUB_MSISDN } });
-    if (!legacyDb || legacyDb.status !== 'ACTIVE') {
-      throw new Error('Legacy BOSS-already-subscribed user should sync as ACTIVE in DB');
+    if (!legacyDb || legacyDb.status !== LegacySubscriberStatus.ACTIVE) {
+      throw new Error('BOSS already-subscribed user should sync as status=1 in DB');
     }
-    console.log('  ✔ PASS: BOSS Already Subscribed returned Code 2 and synced local DB to ACTIVE');
+    console.log('  ✔ PASS: BOSS Already Subscribed returned Code 2 and synced local DB to status=1');
 
     // 6. Optional IdBundle omitted -> Fallback to defaultBundleId
     console.log('\n[6] Testing optional <IdBundle> fallback to defaultBundleId ...');
@@ -331,10 +392,10 @@ async function runTests() {
       throw new Error(`Unexpected extra fields in ospUnSubBundle payload: ${lastBossUnsub.body}`);
     }
     const unsubDb = await prisma.subscriber.findUnique({ where: { msisdn: TEST_MSISDN } });
-    if (!unsubDb || unsubDb.status !== 'INACTIVE') {
-      throw new Error(`Expected INACTIVE in DB, got ${unsubDb?.status}`);
+    if (!unsubDb || unsubDb.status !== LegacySubscriberStatus.INACTIVE) {
+      throw new Error(`Expected status=0 in DB, got ${unsubDb?.status}`);
     }
-    console.log('  ✔ PASS: Un-Subscription returned Code 0, sent exact ospUnSubBundle XML, and updated DB to INACTIVE');
+    console.log('  ✔ PASS: Un-Subscription returned Code 0, sent exact ospUnSubBundle XML, and updated DB to status=0');
 
     // 8. Duplicate Un-Subscription (Code 3)
     console.log('\n[8] Testing Already Unsubscribed (Code 3) ...');

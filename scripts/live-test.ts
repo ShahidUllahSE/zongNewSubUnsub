@@ -1,6 +1,7 @@
 import http from 'http';
 import { createApp } from '../src/app';
 import { prisma, connectDatabase, disconnectDatabase } from '../src/db/prisma';
+import { assertSubscriberTestWritesAllowed } from '../src/config/dbSafety';
 
 const PORT = 8098;
 const DUMMY_MSISDN = '923129876543';
@@ -59,6 +60,7 @@ async function runLiveDemo() {
     console.log(`======================================================\n`);
 
     // Step 0: Ensure fresh state
+    assertSubscriberTestWritesAllowed('live-test deleteMany on subscribers');
     await prisma.subscriber.deleteMany({ where: { msisdn: DUMMY_MSISDN } });
     await prisma.reverseFlowLog.deleteMany({ where: { msisdn: DUMMY_MSISDN } });
 
@@ -70,7 +72,7 @@ async function runLiveDemo() {
     console.log('   Response XML:', res1.replace(/\s+/g, ' '));
 
     const db1 = await prisma.subscriber.findUnique({ where: { msisdn: DUMMY_MSISDN } });
-    console.log('   👉 DB Subscriber Status:', db1?.status, '| Channel:', db1?.channelId, '| Subscribed At:', db1?.subscribedAt);
+    console.log('   👉 DB status:', db1?.status, '| channel:', db1?.channel, '| sub_date:', db1?.subDate);
 
     // -----------------------------------------------------------------
     // CASE 2: Duplicate Subscription (Option: 1 again)
@@ -87,7 +89,7 @@ async function runLiveDemo() {
     console.log('   Response XML:', res3.replace(/\s+/g, ' '));
 
     const db3 = await prisma.subscriber.findUnique({ where: { msisdn: DUMMY_MSISDN } });
-    console.log('   👉 DB Subscriber Status:', db3?.status, '| Channel:', db3?.channelId, '| Unsubscribed At:', db3?.unsubscribedAt);
+    console.log('   👉 DB status:', db3?.status, '| unsub_channel:', db3?.unsubChannel, '| unsub_date:', db3?.unsubDate);
 
     // -----------------------------------------------------------------
     // CASE 4: Duplicate Un-Subscription (Option: 2 again)

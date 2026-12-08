@@ -7,27 +7,52 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum SubscriberStatus {
-  ACTIVE
-  INACTIVE
+/// EXISTING production table — do NOT `prisma db push` / migrate / CREATE. App only reads/updates rows for Zong CRM/MZA traffic.
+model Subscriber {
+  msisdn              String    @id @db.VarChar(20)
+  oprType             Int       @default(0) @map("opr_type")
+  createdDate         DateTime? @map("created_date")
+  status              Int       @default(0)
+  statusUpdateDt      DateTime? @map("status_update_dt")
+  serviceId           Int       @default(1) @map("service_id")
+  subDate             DateTime? @map("sub_date")
+  channel             String?   @db.VarChar(10)
+  hlractivationDate   DateTime? @map("hlractivation_date")
+  unsubDate           DateTime? @map("unsub_date")
+  unsubChannel        String?   @map("unsub_channel") @db.VarChar(10)
+  hlrDeactivationDate DateTime? @map("hlr_deactivation_date")
+  chargeDt            DateTime? @map("charge_dt")
+  nextChargeDt        DateTime? @map("next_charge_dt")
+  pkgUpgradation      Int       @default(0) @map("pkg_upgradation")
+  pkgUpgradationOtp   String?   @map("pkg_upgradation_otp") @db.VarChar(32)
+
+  @@index([status])
+  @@map("subscribers")
 }
 
-model Subscriber {
-  id                Int              @id @default(autoincrement())
-  msisdn            String           @unique @db.VarChar(20)
-  serviceId         String           @default("1") @map("service_id") @db.VarChar(20)
-  channelId         String           @map("channel_id") @db.VarChar(20)
-  bundleId          String?          @map("bundle_id") @db.VarChar(50)
-  status            SubscriberStatus @default(INACTIVE)
-  subscribedAt      DateTime?        @map("subscribed_at")
-  unsubscribedAt    DateTime?        @map("unsubscribed_at")
-  lastZongTimestamp String?          @map("last_zong_timestamp") @db.VarChar(20)
-  createdAt         DateTime         @default(now()) @map("created_at")
-  updatedAt         DateTime         @updatedAt @map("updated_at")
+/// EXISTING billing audit table — insert-only from app; do not prisma db push / migrate.
+model ChargeProcessDaily {
+  id         Int      @id @default(autoincrement())
+  msisdn     String?  @db.VarChar(20)
+  amount     Decimal? @db.Decimal(10, 4)
+  status     Int?
+  chargeType Int?     @map("charge_type")
+  created    DateTime?
+  updated    DateTime?
+  retryCount Int?     @default(0) @map("retry_count")
+  oprType    Int?     @default(0) @map("opr_type")
+  subType    Int?     @map("sub_type")
+  refId      String?  @map("ref_id") @db.VarChar(20)
+  errorCode  String?  @map("error_code") @db.VarChar(100)
+  serviceId  Int?     @map("service_id")
+  processed  Int?     @default(0)
+  balance    Int?
+  priority   Int?
 
+  @@index([processed])
   @@index([msisdn])
   @@index([status])
-  @@map("subscribers_new_requirement")
+  @@map("charge_process_daily")
 }
 
 model ReverseFlowLog {
