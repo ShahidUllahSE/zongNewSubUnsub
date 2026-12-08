@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { SoapController } from '../controllers/soapController';
 import { prisma } from '../db/prisma';
+import { findLegacySubscriber, toZongMsisdn } from '../utils/msisdn';
 
 const router = Router();
 
@@ -37,9 +38,7 @@ router.get('/api/subscribers/:msisdn', async (req: Request, res: Response) => {
   try {
     const rawMsisdn = req.params.msisdn;
     const msisdn = Array.isArray(rawMsisdn) ? rawMsisdn[0] : rawMsisdn;
-    const subscriber = await prisma.subscriber.findUnique({
-      where: { msisdn },
-    });
+    const subscriber = await findLegacySubscriber(toZongMsisdn(msisdn));
 
     if (!subscriber) {
       return res.status(404).json({ message: 'Subscriber not found' });

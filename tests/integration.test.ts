@@ -4,6 +4,7 @@ import { config } from '../src/config/env';
 import { prisma, connectDatabase, disconnectDatabase } from '../src/db/prisma';
 import { LegacySubscriberStatus } from '../src/constants/legacySubscriber';
 import { ChargeProcessDailyStatus } from '../src/constants/chargeProcessDaily';
+import { findLegacySubscriber, toSubscriberDbMsisdn } from '../src/utils/msisdn';
 import { assertSubscriberTestWritesAllowed } from '../src/config/dbSafety';
 
 const TEST_PORT = 8099;
@@ -202,12 +203,15 @@ async function runTests() {
     DEFAULT_BUNDLE_MSISDN,
     BOSS_FAULT_MSISDN,
   ];
+  const testNumbersDb = [
+    ...new Set(testNumbers.flatMap((n) => [n, toSubscriberDbMsisdn(n)])),
+  ];
 
   try {
     await prisma.reverseFlowLog.deleteMany({ where: { msisdn: { in: testNumbers } } });
     assertSubscriberTestWritesAllowed('integration test deleteMany on subscribers');
-    await prisma.chargeProcessDaily.deleteMany({ where: { msisdn: { in: testNumbers } } });
-    await prisma.subscriber.deleteMany({ where: { msisdn: { in: testNumbers } } });
+    await prisma.chargeProcessDaily.deleteMany({ where: { msisdn: { in: testNumbersDb } } });
+    await prisma.subscriber.deleteMany({ where: { msisdn: { in: testNumbersDb } } });
     console.log('[Test Setup] Cleaned test MSISDN rows only (when explicitly allowed).');
 
     // 1. WSDL Endpoint
@@ -271,14 +275,14 @@ async function runTests() {
     }
     console.log('  ✔ PASS: Subscription ospSubBundle then post-subscribe query+deduct without OTP');
 
-    const subDb = await prisma.subscriber.findUnique({ where: { msisdn: TEST_MSISDN } });
+    const subDb = await findLegacySubscriber(TEST_MSISDN);
     if (!subDb || subDb.status !== LegacySubscriberStatus.ACTIVE) {
       throw new Error(`Expected status=1 (active) in DB, got ${subDb?.status}`);
     }
     console.log('  ✔ PASS: Database subscriber status is 1 (active)');
 
     const chargeRow = await prisma.chargeProcessDaily.findFirst({
-      where: { msisdn: TEST_MSISDN },
+      where: { msisdn: toSubscriberDbMsisdn(TEST_MSISDN) },
       orderBy: { id: 'desc' },
     });
     if (!chargeRow || chargeRow.status !== ChargeProcessDailyStatus.SUCCESS) {
@@ -318,7 +322,7 @@ async function runTests() {
     if (lowBalBoss.some((r) => r.body.includes('ospDeductBalanceSoap'))) {
       throw new Error('Low balance must not call ospDeductBalanceSoap');
     }
-    const lowBalDb = await prisma.subscriber.findUnique({ where: { msisdn: LOW_BAL_MSISDN } });
+    const lowBalDb = await findLegacySubscriber(LOW_BAL_MSISDN);
     if (!lowBalDb || lowBalDb.status !== LegacySubscriberStatus.ACTIVE) {
       throw new Error('Low balance subscriber should be status=1 after subscribe');
     }
@@ -330,7 +334,7 @@ async function runTests() {
     if (!legacyRes.body.includes('<Code>2</Code>')) {
       throw new Error(`Legacy already subscribed test failed: ${legacyRes.body}`);
     }
-    const legacyDb = await prisma.subscriber.findUnique({ where: { msisdn: LEGACY_SUB_MSISDN } });
+    const legacyDb = await findLegacySubscriber(LEGACY_SUB_MSISDN);
     if (!legacyDb || legacyDb.status !== LegacySubscriberStatus.ACTIVE) {
       throw new Error('BOSS already-subscribed user should sync as status=1 in DB');
     }
@@ -391,7 +395,7 @@ async function runTests() {
     ) {
       throw new Error(`Unexpected extra fields in ospUnSubBundle payload: ${lastBossUnsub.body}`);
     }
-    const unsubDb = await prisma.subscriber.findUnique({ where: { msisdn: TEST_MSISDN } });
+    const unsubDb = await findLegacySubscriber(TEST_MSISDN);
     if (!unsubDb || unsubDb.status !== LegacySubscriberStatus.INACTIVE) {
       throw new Error(`Expected status=0 in DB, got ${unsubDb?.status}`);
     }

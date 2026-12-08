@@ -18,6 +18,7 @@ import {
   markSubscriberUnsubscribed,
   recordSuccessfulCharge,
 } from './legacySubscriberStore';
+import { findLegacySubscriber } from '../utils/msisdn';
 
 export class ReverseFlowService {
   /**
@@ -148,7 +149,7 @@ export class ReverseFlowService {
     }
 
     try {
-      const subscriber = await prisma.subscriber.findUnique({ where: { msisdn } });
+      const subscriber = await findLegacySubscriber(msisdn);
       if (!subscriber) {
         console.error(`[ReverseFlowService] Post-subscribe charge skipped: no subscriber row msisdn=${msisdn}`);
         return;
@@ -249,9 +250,7 @@ export class ReverseFlowService {
    */
   public static async processSubUnsub(data: ValidatedSubUnsubRequest): Promise<SubUnsubResult> {
     try {
-      const existingSubscriber = await prisma.subscriber.findUnique({
-        where: { msisdn: data.msisdn },
-      });
+      const existingSubscriber = await findLegacySubscriber(data.msisdn);
 
       const now = new Date();
 

@@ -5,13 +5,15 @@ import {
   LegacySubscriberStatus,
   addDays,
 } from '../constants/legacySubscriber';
+import { resolveSubscriberPrimaryKey } from '../utils/msisdn';
 
 export async function markSubscriberPending(params: {
   msisdn: string;
   channelId: string;
   now: Date;
 }): Promise<void> {
-  const { msisdn, channelId, now } = params;
+  const { msisdn: zongMsisdn, channelId, now } = params;
+  const msisdn = await resolveSubscriberPrimaryKey(zongMsisdn);
   await prisma.subscriber.upsert({
     where: { msisdn },
     create: {
@@ -38,7 +40,8 @@ export async function markSubscriberActive(params: {
   channelId: string;
   now: Date;
 }): Promise<void> {
-  const { msisdn, channelId, now } = params;
+  const { msisdn: zongMsisdn, channelId, now } = params;
+  const msisdn = await resolveSubscriberPrimaryKey(zongMsisdn);
   await prisma.subscriber.upsert({
     where: { msisdn },
     create: {
@@ -66,7 +69,8 @@ export async function markSubscriberActive(params: {
 }
 
 /** Only roll back rows we marked pending in this subscribe attempt (status 2 → 0). */
-export async function markSubscriberInactiveAfterFailedBundle(msisdn: string, now: Date): Promise<void> {
+export async function markSubscriberInactiveAfterFailedBundle(zongMsisdn: string, now: Date): Promise<void> {
+  const msisdn = await resolveSubscriberPrimaryKey(zongMsisdn);
   await prisma.subscriber.updateMany({
     where: { msisdn, status: LegacySubscriberStatus.PENDING },
     data: {
@@ -81,7 +85,8 @@ export async function markSubscriberUnsubscribed(params: {
   unsubChannelId: string;
   now: Date;
 }): Promise<void> {
-  const { msisdn, unsubChannelId, now } = params;
+  const { msisdn: zongMsisdn, unsubChannelId, now } = params;
+  const msisdn = await resolveSubscriberPrimaryKey(zongMsisdn);
   await prisma.subscriber.upsert({
     where: { msisdn },
     create: {
@@ -106,7 +111,8 @@ export async function markSubscriberUnsubscribed(params: {
   });
 }
 
-export async function recordSuccessfulCharge(msisdn: string, now: Date): Promise<void> {
+export async function recordSuccessfulCharge(zongMsisdn: string, now: Date): Promise<void> {
+  const msisdn = await resolveSubscriberPrimaryKey(zongMsisdn);
   const next = addDays(now, 1);
   await prisma.subscriber.updateMany({
     where: { msisdn },

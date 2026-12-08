@@ -7,6 +7,7 @@ import {
   CHARGE_TYPE_DAILY,
 } from '../constants/chargeProcessDaily';
 import { buildChargeRefId } from '../utils/chargeRefId';
+import { toSubscriberDbMsisdn } from '../utils/msisdn';
 
 export interface ChargeProcessDailyWriteParams {
   msisdn: string;
@@ -31,7 +32,7 @@ export async function insertChargeProcessDailyRow(params: ChargeProcessDailyWrit
   try {
     await prisma.chargeProcessDaily.create({
       data: {
-        msisdn: params.msisdn,
+        msisdn: toSubscriberDbMsisdn(params.msisdn),
         amount:
           params.amount > 0 ? new Prisma.Decimal(params.amount) : null,
         status: params.status,
