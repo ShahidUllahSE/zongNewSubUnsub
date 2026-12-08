@@ -2,7 +2,12 @@ import { prisma } from '../db/prisma';
 import { config } from '../config/env';
 import { ZongResponseCode, ZongResponseDescription, ChannelOption } from '../constants/zongCodes';
 import { RawSubUnsubRequest, SubUnsubResult, ValidatedSubUnsubRequest } from '../types/soap';
-import { isActiveLegacyStatus, isUnsubscribedLegacyStatus } from '../constants/legacySubscriber';
+import {
+  isActiveLegacyStatus,
+  isUnsubscribedLegacyStatus,
+  LEGACY_OPR_TYPE_PREPAID,
+  LEGACY_SERVICE_ID,
+} from '../constants/legacySubscriber';
 import { ChargeProcessDailyStatus } from '../constants/chargeProcessDaily';
 import { ZongBossGateway } from './zongBossGateway';
 import { ZongChargingBossClient } from './zongChargingBossClient';
@@ -149,16 +154,24 @@ export class ReverseFlowService {
     }
 
     try {
+      console.log(`[ReverseFlowService] Post-subscribe charge starting msisdn=${msisdn}`);
       const subscriber = await findLegacySubscriber(msisdn);
       if (!subscriber) {
         console.error(`[ReverseFlowService] Post-subscribe charge skipped: no subscriber row msisdn=${msisdn}`);
         return;
       }
-      if (subscriber.serviceId !== 1) {
+      const serviceId = subscriber.serviceId ?? LEGACY_SERVICE_ID;
+      const oprType = subscriber.oprType ?? LEGACY_OPR_TYPE_PREPAID;
+      if (serviceId !== 1) {
+        console.warn(
+          `[ReverseFlowService] Post-subscribe charge skipped: service_id=${serviceId} (need 1) msisdn=${msisdn}`
+        );
         return;
       }
-      if (subscriber.oprType !== 0 && subscriber.oprType !== 2) {
-        console.log(`[ReverseFlowService] Post-subscribe charge skipped: opr_type=${subscriber.oprType} msisdn=${msisdn}`);
+      if (oprType !== 0 && oprType !== 2) {
+        console.warn(
+          `[ReverseFlowService] Post-subscribe charge skipped: opr_type=${oprType} msisdn=${msisdn}`
+        );
         return;
       }
 
@@ -167,8 +180,8 @@ export class ReverseFlowService {
       const chargeAmount = config.zongCharging.chargeAmount;
       const baseLog = {
         msisdn,
-        serviceId: subscriber.serviceId,
-        oprType: subscriber.oprType,
+        serviceId,
+        oprType,
         retryCount,
         now,
       };

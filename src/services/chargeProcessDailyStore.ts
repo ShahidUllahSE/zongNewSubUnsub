@@ -28,30 +28,63 @@ function randomPriority(): number {
   return Math.floor(Math.random() * serverNo) + 1;
 }
 
+function buildChargeRowData(params: ChargeProcessDailyWriteParams) {
+  const dbMsisdn = toSubscriberDbMsisdn(params.msisdn);
+  return {
+    dbMsisdn,
+    amount: params.amount > 0 ? new Prisma.Decimal(params.amount) : null,
+    common: {
+      amount: params.amount > 0 ? new Prisma.Decimal(params.amount) : null,
+      status: params.status,
+      chargeType: CHARGE_TYPE_DAILY,
+      created: params.now,
+      updated: params.now,
+      retryCount: params.retryCount,
+      oprType: params.oprType,
+      subType: params.subType ?? null,
+      refId: buildChargeRefId(params.now),
+      errorCode: params.errorCode,
+      serviceId: params.serviceId,
+      processed: params.processed,
+    },
+  };
+}
+
 export async function insertChargeProcessDailyRow(params: ChargeProcessDailyWriteParams): Promise<void> {
+  const { dbMsisdn, common } = buildChargeRowData(params);
+
   try {
     await prisma.chargeProcessDaily.create({
       data: {
-        msisdn: toSubscriberDbMsisdn(params.msisdn),
-        amount:
-          params.amount > 0 ? new Prisma.Decimal(params.amount) : null,
-        status: params.status,
-        chargeType: CHARGE_TYPE_DAILY,
-        created: params.now,
-        updated: params.now,
-        retryCount: params.retryCount,
-        oprType: params.oprType,
-        subType: params.subType ?? null,
-        refId: buildChargeRefId(params.now),
-        errorCode: params.errorCode,
-        serviceId: params.serviceId,
-        processed: params.processed,
+        msisdn: dbMsisdn,
+        ...common,
         balance: params.balance,
         priority: randomPriority(),
       },
     });
+    console.log(
+      `[ChargeProcessDaily] Inserted charge_process_daily msisdn=${dbMsisdn} status=${params.status}`
+    );
+    return;
   } catch (error) {
-    console.error('[ChargeProcessDaily] Failed to insert audit row:', error);
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[ChargeProcessDaily] charge_process_daily insert failed: ${message}`);
+  }
+
+  try {
+    await prisma.chargeProcessLegacy.create({
+      data: {
+        bParty: dbMsisdn,
+        ...common,
+      },
+    });
+    console.log(`[ChargeProcessDaily] Inserted charge_process (legacy) b_party=${dbMsisdn} status=${params.status}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      `[ChargeProcessDaily] charge_process insert failed: ${message}. ` +
+        'Confirm table exists: SHOW TABLES LIKE "%charge%";'
+    );
   }
 }
 

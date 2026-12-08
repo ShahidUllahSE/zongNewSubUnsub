@@ -55,6 +55,29 @@ model ChargeProcessDaily {
   @@map("charge_process_daily")
 }
 
+/// Older Mosafir audit table (`b_party` = msisdn without 92). Used if `charge_process_daily` insert fails.
+model ChargeProcessLegacy {
+  id         Int       @id @default(autoincrement())
+  bParty     String?   @map("b_party") @db.VarChar(20)
+  amount     Decimal?  @db.Decimal(10, 4)
+  status     Int?
+  chargeType Int?      @map("charge_type")
+  created    DateTime?
+  updated    DateTime?
+  retryCount Int?      @default(0) @map("retry_count")
+  oprType    Int?      @default(0) @map("opr_type")
+  subType    Int?      @map("sub_type")
+  refId      String?   @map("ref_id") @db.VarChar(20)
+  errorCode  String?   @map("error_code") @db.VarChar(100)
+  serviceId  Int?      @map("service_id")
+  processed  Int?      @default(0)
+
+  @@index([processed])
+  @@index([bParty])
+  @@index([status])
+  @@map("charge_process")
+}
+
 model ReverseFlowLog {
   id                  Int      @id @default(autoincrement())
   msisdn              String?  @db.VarChar(20)
