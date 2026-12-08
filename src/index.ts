@@ -18,6 +18,9 @@ async function bootstrap() {
       console.log(` WSDL URL    : http://localhost:${config.port}/api/zong?wsdl`);
       console.log(` SOAP Endpoint: http://localhost:${config.port}/api/zong`);
       console.log(` Health Check : http://localhost:${config.port}/health`);
+      console.log(
+        ` Post-sub charge: ${config.zongCharging.enabled ? 'ON' : 'OFF'} (cmpak=${config.zongCharging.endpointUrl || 'missing — set zongBoss.cmpakSoapUrl'})`
+      );
       console.log(`=======================================================`);
     });
 
